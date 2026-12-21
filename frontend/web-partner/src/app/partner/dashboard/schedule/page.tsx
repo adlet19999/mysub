@@ -543,16 +543,27 @@ function repeatScheduleForMonth(
   const year = month.getFullYear();
   const monthIndex = month.getMonth();
   const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+  const monthStart = new Date(year, monthIndex, 1, 12);
+  const firstFilledDateKey = schedule.reduce(
+    (earliest, item) =>
+      item.date && (!earliest || item.date < earliest) ? item.date : earliest,
+    "",
+  );
   const dateKeys: string[] = [];
   let nextSchedule = schedule;
   for (let dayNumber = 1; dayNumber <= daysInMonth; dayNumber += 1) {
     const date = new Date(year, monthIndex, dayNumber, 12);
     const dateKey = formatDateInputValue(date);
     dateKeys.push(dateKey);
-    const sourceDay = getScheduleForDate(
-      nextSchedule,
-      new Date(year, monthIndex, dayNumber - 28, 12),
-    );
+    let source = new Date(year, monthIndex, dayNumber - 28, 12);
+    // Раньше первой заполненной даты графика ещё нет: берём ближайшую заполненную неделю.
+    while (firstFilledDateKey && formatDateInputValue(source) < firstFilledDateKey) {
+      const nextWeek = new Date(source);
+      nextWeek.setDate(source.getDate() + 7);
+      if (nextWeek >= monthStart) break;
+      source = nextWeek;
+    }
+    const sourceDay = getScheduleForDate(nextSchedule, source);
     if (!sourceDay) continue;
     nextSchedule = [
       ...nextSchedule.filter((item) => item.date !== dateKey),
@@ -2189,7 +2200,7 @@ export default function SchedulePage() {
     setRepeatedScheduleDateKeys((previous) =>
       Array.from(new Set([...previous, ...repeated.dateKeys])),
     );
-    setScheduleDateSelection(repeated.dateKeys, formatDateInputValue(selectedDate));
+    setSelectedScheduleDateKeys([]);
   }
 
   function changeScheduleSpecialist(specialistId: string) {
@@ -2384,7 +2395,7 @@ export default function SchedulePage() {
   }
 
   async function submitBulkSchedule() {
-    if (!selectedScheduleDateKeys.length) {
+    if (!selectedScheduleDateKeys.length && !repeatedScheduleDateKeys.length) {
       setBulkScheduleError("Выберите хотя бы одну дату");
       return;
     }
@@ -3568,7 +3579,7 @@ export default function SchedulePage() {
                   ) : null}
                 </section>
                 {(() => {
-                  if (!selectedScheduleDateKeys.length) return <section className={`${styles.scheduleSettingsPanel} ${styles.scheduleDayEditor}`} role="status">Выберите дату или область дат в календаре.</section>;
+                  if (!selectedScheduleDateKeys.length) return <section className={`${styles.scheduleSettingsPanel} ${styles.scheduleDayEditor}`} role="status">{isScheduleRepeatChecked ? "Месяц заполнен по графику предыдущего. Чтобы поправить день, выберите его в календаре." : "Выберите дату или область дат в календаре."}</section>;
                   const day = getScheduleForDate(
                     bulkScheduleDraft,
                     selectedDate,
@@ -3860,7 +3871,7 @@ export default function SchedulePage() {
                 type="button"
                 className={styles.completeButton}
                 onClick={() => void submitBulkSchedule()}
-                disabled={isSavingBulkSchedule || !selectedScheduleDateKeys.length}
+                disabled={isSavingBulkSchedule || (!selectedScheduleDateKeys.length && !repeatedScheduleDateKeys.length)}
               >
                 {isSavingBulkSchedule
                   ? "Сохранение..."
