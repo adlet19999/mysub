@@ -535,6 +535,41 @@ function applySelectedDatesToSchedule(
   return [...remainingSchedule, ...selectedOverrides];
 }
 
+// Каждый день месяца получает график того же дня недели четырьмя неделями раньше.
+function repeatScheduleForMonth(
+  schedule: WorkingDaySchedule[],
+  month: Date,
+): { schedule: WorkingDaySchedule[]; dateKeys: string[] } {
+  const year = month.getFullYear();
+  const monthIndex = month.getMonth();
+  const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+  const dateKeys: string[] = [];
+  let nextSchedule = schedule;
+  for (let dayNumber = 1; dayNumber <= daysInMonth; dayNumber += 1) {
+    const date = new Date(year, monthIndex, dayNumber, 12);
+    const dateKey = formatDateInputValue(date);
+    dateKeys.push(dateKey);
+    const sourceDay = getScheduleForDate(
+      nextSchedule,
+      new Date(year, monthIndex, dayNumber - 28, 12),
+    );
+    if (!sourceDay) continue;
+    nextSchedule = [
+      ...nextSchedule.filter((item) => item.date !== dateKey),
+      {
+        ...sourceDay,
+        day: toWorkingDayKey(date),
+        date: dateKey,
+        discount_windows: sourceDay.discount_windows.map((window) => ({
+          ...window,
+        })),
+        breaks: sourceDay.breaks.map((scheduleBreak) => ({ ...scheduleBreak })),
+      },
+    ];
+  }
+  return { schedule: nextSchedule, dateKeys };
+}
+
 function getSpecialistDayState(
   specialist: Specialist,
   selectedDay: WorkingDayKey,
@@ -764,6 +799,15 @@ export default function SchedulePage() {
     string[]
   >([]);
   const [bulkScheduleError, setBulkScheduleError] = useState("");
+  const [scheduleRepeat, setScheduleRepeat] = useState<{
+    monthKey: string;
+    draft: WorkingDaySchedule[];
+    selectedDateKeys: string[];
+    filledDateKeys: string[];
+  } | null>(null);
+  const [repeatedScheduleDateKeys, setRepeatedScheduleDateKeys] = useState<
+    string[]
+  >([]);
   const [isSavingBulkSchedule, setIsSavingBulkSchedule] = useState(false);
   const [isDatePickerOpen, setIsDatePickerOpen] = useState(false);
   const [calendarMonth, setCalendarMonth] = useState(
@@ -792,6 +836,8 @@ export default function SchedulePage() {
   );
   const isApplyingScheduleToAll =
     scheduleSpecialistId === ALL_SPECIALISTS_VALUE;
+  const calendarMonthKey = `${calendarMonth.getFullYear()}-${calendarMonth.getMonth()}`;
+  const isScheduleRepeatChecked = scheduleRepeat?.monthKey === calendarMonthKey;
 
   useEffect(() => {
     if (!isDatePickerOpen) {
@@ -2112,7 +2158,38 @@ export default function SchedulePage() {
       new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1),
     );
     setSelectedScheduleDateKeys([]);
+    resetScheduleRepeat();
     setIsBulkScheduleOpen(true);
+  }
+
+  function resetScheduleRepeat() {
+    setScheduleRepeat(null);
+    setRepeatedScheduleDateKeys([]);
+  }
+
+  function toggleScheduleRepeat() {
+    setBulkScheduleError("");
+    if (scheduleRepeat && isScheduleRepeatChecked) {
+      setBulkScheduleDraft(scheduleRepeat.draft);
+      setSelectedScheduleDateKeys(scheduleRepeat.selectedDateKeys);
+      setRepeatedScheduleDateKeys((previous) =>
+        previous.filter((dateKey) => !scheduleRepeat.filledDateKeys.includes(dateKey)),
+      );
+      setScheduleRepeat(null);
+      return;
+    }
+    const repeated = repeatScheduleForMonth(bulkScheduleDraft, calendarMonth);
+    setScheduleRepeat({
+      monthKey: calendarMonthKey,
+      draft: bulkScheduleDraft,
+      selectedDateKeys: selectedScheduleDateKeys,
+      filledDateKeys: repeated.dateKeys,
+    });
+    setBulkScheduleDraft(repeated.schedule);
+    setRepeatedScheduleDateKeys((previous) =>
+      Array.from(new Set([...previous, ...repeated.dateKeys])),
+    );
+    setScheduleDateSelection(repeated.dateKeys, formatDateInputValue(selectedDate));
   }
 
   function changeScheduleSpecialist(specialistId: string) {
@@ -2122,6 +2199,7 @@ export default function SchedulePage() {
     setScheduleSpecialistId(specialistId);
     if (specialist) {
       setBulkScheduleDraft(normalizeWorkingSchedule(specialist.working_schedule));
+      resetScheduleRepeat();
     }
     setBulkScheduleError("");
   }
@@ -2337,7 +2415,11 @@ export default function SchedulePage() {
         body: JSON.stringify({ items: targetSpecialists.map((specialist) => ({
           specialist_id: specialist.id,
           working_schedule: isApplyingScheduleToAll
-            ? applySelectedDatesToSchedule(normalizeWorkingSchedule(specialist.working_schedule), bulkScheduleDraft, selectedScheduleDateKeys)
+            ? applySelectedDatesToSchedule(
+                normalizeWorkingSchedule(specialist.working_schedule),
+                bulkScheduleDraft,
+                Array.from(new Set([...selectedScheduleDateKeys, ...repeatedScheduleDateKeys])),
+              )
             : bulkScheduleDraft,
         })) }),
       });
@@ -3757,6 +3839,16 @@ export default function SchedulePage() {
               </div>
             </div>
             <footer className={styles.bulkScheduleFooter}>
+              <label className={styles.scheduleRepeatToggle}>
+                <input
+                  type="checkbox"
+                  checked={isScheduleRepeatChecked}
+                  onChange={toggleScheduleRepeat}
+                  disabled={isSavingBulkSchedule}
+                />
+                <span>Повтор</span>
+                <small>заполнить открытый месяц графиком предыдущего</small>
+              </label>
               <button
                 type="button"
                 className={styles.noShowButton}

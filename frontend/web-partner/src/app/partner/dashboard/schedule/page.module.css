@@ -1589,7 +1589,25 @@
   border-top: 1px solid #edf0f2;
   display: flex;
   justify-content: flex-end;
+  align-items: center;
   gap: 12px;
+}
+
+.scheduleRepeatToggle {
+  margin-right: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #1f2937;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.scheduleRepeatToggle small {
+  color: #6b7280;
+  font-size: 12px;
+  font-weight: 400;
 }
 
 .bulkScheduleBody {
