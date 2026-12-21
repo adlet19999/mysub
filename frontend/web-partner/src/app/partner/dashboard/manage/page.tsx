@@ -103,6 +103,7 @@ export default function PartnerManagePage() {
   const tenant = TENANT_DEFAULT;
   const [authResolved, setAuthResolved] = useState(false);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [catalogLoaded, setCatalogLoaded] = useState(false);
   const [kinds, setKinds] = useState<ServiceKind[]>([]);
   const [services, setServices] = useState<Service[]>([]);
   const [, setManagers] = useState<Manager[]>([]);
@@ -216,6 +217,7 @@ export default function PartnerManagePage() {
 
       setCategories(Array.isArray(cats) ? cats : []);
       setKinds(Array.isArray(allKinds) ? allKinds : []);
+      setCatalogLoaded(catsRes.ok);
       if (!partnerEmail) {
         setServices([]);
         setManagers([]);
@@ -370,7 +372,7 @@ export default function PartnerManagePage() {
     setOfferSaveError("");
 
     if (!offerForm.name.trim() || !offerForm.categoryId || !offerForm.kindId) {
-      setOfferSaveError("Заполните название, категорию и направление услуги");
+      setOfferSaveError("Заполните название и направление услуги");
       return;
     }
     if (offerForm.isPass && (!Number.isInteger(Number(offerForm.visitCount)) || Number(offerForm.visitCount) < 1 || Number(offerForm.visitCount) > 365)) {
@@ -489,6 +491,11 @@ export default function PartnerManagePage() {
                 Добавить
               </button>
             </div>
+            {catalogLoaded && !canCreateService ? (
+              <p className={styles.formError}>
+                Для категории вашего бизнеса не настроен список услуг. Обратитесь к администратору.
+              </p>
+            ) : null}
 
             <div className={styles.filterRow}>
               <button
@@ -521,7 +528,6 @@ export default function PartnerManagePage() {
                 <tr>
                   <th>Фото</th>
                   <th>Название предложении</th>
-                  <th>Категория</th>
                   <th>Вид услуги</th>
                   <th>Стоимость</th>
                   <th>Скидка</th>
@@ -547,7 +553,6 @@ export default function PartnerManagePage() {
                       )}
                     </td>
                     <td>{service.name}{service.is_pass ? <small> · Абонемент · посещений: {service.visit_count}</small> : null}</td>
-                    <td>{service.category_name}</td>
                     <td>{service.kind_name || "-"}</td>
                     <td>{service.price ? `${formatPrice(service.price)} ₸` : "-"}{service.is_pass ? <small> / {service.pass_price_mode === "total" ? "абонемент" : "посещение"}</small> : null}</td>
                     <td>{service.discount_percent > 0 ? `${service.discount_percent}%` : "-"}</td>
@@ -571,7 +576,7 @@ export default function PartnerManagePage() {
                 ))}
                 {!displayedServices.length ? (
                   <tr>
-                    <td colSpan={9} className={styles.empty}>
+                    <td colSpan={8} className={styles.empty}>
                       Нет предложений
                     </td>
                   </tr>
@@ -653,39 +658,6 @@ export default function PartnerManagePage() {
                     required
                   />
                 </label>
-
-                {categories.length > 1 ? <label>
-                  Категория услуг
-                  <select
-                    value={offerForm.categoryId}
-                    onChange={(event) => {
-                      const selectedCategoryId = event.target.value;
-                      const selectedCategory = categories.find((item) => String(item.id) === selectedCategoryId);
-                      const firstKind = kinds.find(
-                        (item) => item.is_active && String(item.category) === selectedCategoryId,
-                      );
-                      setOfferSaveError("");
-                      setOfferForm((prev) => ({
-                        ...prev,
-                        categoryId: selectedCategoryId,
-                        kindId: firstKind ? String(firstKind.id) : "",
-                        serviceType: selectedCategory?.allows_group_services ? prev.serviceType : "individual",
-                        isPass: selectedCategory?.name === "Кафе и рестораны" ? false : prev.isPass,
-                        maxPeople: "",
-                        minPeople: "",
-                        tableCapacity: "",
-                        holdMinutes: "",
-                      }));
-                    }}
-                    required
-                  >
-                    {categories.map((category) => (
-                      <option key={category.id} value={category.id}>
-                        {category.name}
-                      </option>
-                    ))}
-                  </select>
-                </label> : null}
 
                 <label>
                   Направление услуги

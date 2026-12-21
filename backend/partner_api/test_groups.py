@@ -77,11 +77,18 @@ class IndependentGroupTests(LifecycleFixture, TestCase):
 		}, format="json", **self.headers)
 		self.assertEqual(response.status_code, 200, response.data)
 
-	def test_business_category_missing_from_catalog_keeps_full_category_list(self):
+	def test_business_category_missing_from_catalog_exposes_no_categories(self):
 		self.partner.business_category = "Нет в справочнике"
 		self.partner.save()
 		categories = self.client.get("/api/v1/partner/categories/", **self.headers)
-		self.assertGreater(len(categories.data), 1)
+		self.assertEqual(categories.data, [])
+		kinds = self.client.get("/api/v1/partner/service-kinds/", **self.headers)
+		self.assertEqual(kinds.data, [])
+		response = self.client.post("/api/v1/partner/services/", {
+			"name": "Other", "category": self.category.id, "kind": self.kind.id,
+			"service_type": "individual", "duration_minutes": 60, "price": "100",
+		}, format="json", **self.headers)
+		self.assertEqual(response.status_code, 400, response.data)
 
 	def test_group_category_drives_menu_booking_and_mobile_catalog(self):
 		self.partner.business_category = "Досуг"

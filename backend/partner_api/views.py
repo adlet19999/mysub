@@ -1444,16 +1444,14 @@ class CategoryListCreateView(APIView):
 		tenant = tenant_from_request(request)
 		partner_category = partner_category_from_request(request)
 		business_category = ""
-		own_category = None
+		items = Category.objects.filter(tenant_slug=tenant)
 		if partner_email_from_request(request):
 			profile, error = get_partner_profile(request)
 			if error is not None:
 				return error
 			business_category = profile.business_category
 			own_category = partner_service_category(profile, tenant)
-		items = Category.objects.filter(tenant_slug=tenant)
-		if own_category is not None:
-			items = items.filter(id=own_category.id)
+			items = items.filter(id=own_category.id) if own_category else items.none()
 		if partner_category:
 			items = items.filter(name=partner_category)
 		items = items.order_by("-id")
@@ -1482,8 +1480,7 @@ class ServiceKindListCreateView(APIView):
 			if error is not None:
 				return error
 			own_category = partner_service_category(profile, tenant)
-			if own_category is not None:
-				items = items.filter(category=own_category)
+			items = items.filter(category=own_category) if own_category else items.none()
 		if partner_category:
 			items = items.filter(category__name=partner_category)
 		if category_id:
@@ -1563,7 +1560,7 @@ class ServiceListCreateView(APIView):
 		if partner_category and category.name != partner_category:
 			return Response({"message": "Можно создавать услуги только в выбранной категории бизнеса"}, status=400)
 		own_category = partner_service_category(partner_profile, tenant)
-		if own_category is not None and category.id != own_category.id:
+		if own_category is None or category.id != own_category.id:
 			return Response({"message": "Можно создавать услуги только в категории вашего бизнеса"}, status=400)
 
 		kind_id = request.data.get("kind")
@@ -1701,7 +1698,7 @@ class ServiceDetailView(APIView):
 			if partner_category and category.name != partner_category:
 				return Response({"message": "Нельзя сменить категорию услуги"}, status=400)
 			own_category = partner_service_category(partner_profile, tenant)
-			if own_category is not None and category.id not in {own_category.id, item.category_id}:
+			if category.id != item.category_id and (own_category is None or category.id != own_category.id):
 				return Response({"message": "Услугу можно перенести только в категорию вашего бизнеса"}, status=400)
 			item.category = category
 		else:
