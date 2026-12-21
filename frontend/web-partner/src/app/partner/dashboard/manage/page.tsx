@@ -313,18 +313,21 @@ export default function PartnerManagePage() {
   }
 
   function openEditModal(service: Service) {
+    // Услуга из чужой категории при редактировании переносится в категорию бизнеса партнёра.
+    const category = categories.find((item) => item.id === service.category) ?? categories[0];
+    const keepsCategory = !category || category.id === service.category;
     setDialogMode("edit");
     setEditingOffer(service);
     setOfferForm({
       name: service.name,
-      categoryId: String(service.category),
-      kindId: service.kind ? String(service.kind) : "",
+      categoryId: String(category?.id ?? service.category),
+      kindId: keepsCategory && service.kind ? String(service.kind) : "",
       description: service.description || "",
       imageUrl: service.image_url || service.image_base64 || "",
       price: formatPrice(service.price),
       durationMinutes: String(service.duration_minutes || 60),
       slotIntervalMinutes: service.slot_interval_minutes == null ? "" : String(service.slot_interval_minutes),
-      serviceType: service.service_type || "individual",
+      serviceType: keepsCategory || category.allows_group_services ? service.service_type || "individual" : "individual",
       discountPercent: String(service.discount_percent || 0),
       isSubscription: service.is_subscription,
       isPass: service.is_pass,
@@ -651,7 +654,7 @@ export default function PartnerManagePage() {
                   />
                 </label>
 
-                <label>
+                {categories.length > 1 ? <label>
                   Категория услуг
                   <select
                     value={offerForm.categoryId}
@@ -682,7 +685,7 @@ export default function PartnerManagePage() {
                       </option>
                     ))}
                   </select>
-                </label>
+                </label> : null}
 
                 <label>
                   Направление услуги

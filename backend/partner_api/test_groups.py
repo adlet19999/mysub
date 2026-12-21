@@ -7,7 +7,7 @@ from django.test import TestCase
 from rest_framework.test import APIRequestFactory
 
 from .group_views import GroupEnrollView
-from .models import Booking, BookingGroup, BookingPass, Category, GroupSession, ServiceKind
+from .models import Booking, BookingGroup, BookingPass, Category, GroupSession, Manager, ServiceKind
 from .test_lifecycle import LifecycleFixture
 
 
@@ -38,23 +38,50 @@ class IndependentGroupTests(LifecycleFixture, TestCase):
 	def act(self, booking_id, **changes):
 		return self.client.patch(f"/api/v1/partner/groups/participants/{booking_id}/", changes, format="json", **self.headers)
 
-	def test_selected_courses_category_allows_group_offer_for_other_business(self):
-		self.partner.business_category = "Досуг"
-		self.partner.save()
+	def test_partner_and_manager_see_and_use_only_own_business_category(self):
 		course, _ = Category.objects.get_or_create(tenant_slug="public", name="Кружки и курсы")
 		kind = ServiceKind.objects.create(tenant_slug="public", category=course, name="Course training")
-		categories = self.client.get("/api/v1/partner/categories/", **self.headers)
-		self.assertTrue(next(item for item in categories.data if item["id"] == course.id)["allows_group_services"])
-		response = self.client.post("/api/v1/partner/services/", {
-			"name": "Course group", "category": course.id, "kind": kind.id,
-			"service_type": "group", "duration_minutes": 60, "price": "100",
-			"details": {"min_people": 1, "max_people": 2},
-		}, format="json", **self.headers)
-		self.assertEqual(response.status_code, 201, response.data)
-		response = self.client.patch(f"/api/v1/partner/services/{self.service.id}/", {
-			"category": course.id, "kind": kind.id,
+		Manager.objects.create(
+			tenant_slug="public", partner_profile=self.partner, full_name="Launch manager",
+			phone="+77009990009", email="launch-manager@example.com",
+		)
+		manager_headers = {**self.headers, "HTTP_X_PARTNER_EMAIL": "launch-manager@example.com"}
+		for headers in (self.headers, manager_headers):
+			categories = self.client.get("/api/v1/partner/categories/", **headers)
+			self.assertEqual([item["id"] for item in categories.data], [self.category.id])
+			kinds = self.client.get("/api/v1/partner/service-kinds/", **headers)
+			self.assertEqual({item["category"] for item in kinds.data}, {self.category.id})
+			response = self.client.post("/api/v1/partner/services/", {
+				"name": "Course group", "category": course.id, "kind": kind.id,
+				"service_type": "individual", "duration_minutes": 60, "price": "100",
+			}, format="json", **headers)
+			self.assertEqual(response.status_code, 400, response.data)
+			response = self.client.patch(f"/api/v1/partner/services/{self.service.id}/", {
+				"category": course.id, "kind": kind.id,
+			}, format="json", **headers)
+			self.assertEqual(response.status_code, 400, response.data)
+		self.service.refresh_from_db()
+		self.assertEqual(self.service.category_id, self.category.id)
+
+	def test_existing_service_in_other_category_stays_editable_and_returns_to_own_category(self):
+		course, _ = Category.objects.get_or_create(tenant_slug="public", name="Кружки и курсы")
+		kind = ServiceKind.objects.create(tenant_slug="public", category=course, name="Course training")
+		self.individual.category, self.individual.kind = course, kind
+		self.individual.save()
+		response = self.client.patch(f"/api/v1/partner/services/{self.individual.id}/", {
+			"name": "Renamed", "category": course.id, "kind": kind.id,
 		}, format="json", **self.headers)
 		self.assertEqual(response.status_code, 200, response.data)
+		response = self.client.patch(f"/api/v1/partner/services/{self.individual.id}/", {
+			"category": self.category.id, "kind": self.kind.id,
+		}, format="json", **self.headers)
+		self.assertEqual(response.status_code, 200, response.data)
+
+	def test_business_category_missing_from_catalog_keeps_full_category_list(self):
+		self.partner.business_category = "Нет в справочнике"
+		self.partner.save()
+		categories = self.client.get("/api/v1/partner/categories/", **self.headers)
+		self.assertGreater(len(categories.data), 1)
 
 	def test_group_category_drives_menu_booking_and_mobile_catalog(self):
 		self.partner.business_category = "Досуг"
@@ -73,7 +100,8 @@ class IndependentGroupTests(LifecycleFixture, TestCase):
 				self.partner.business_category = business_category
 				self.partner.save()
 				categories = self.client.get("/api/v1/partner/categories/", **self.headers)
-				self.assertFalse(next(item for item in categories.data if item["id"] == course.id)["allows_group_services"])
+				self.assertNotIn(course.id, [item["id"] for item in categories.data])
+				self.assertFalse(any(item["allows_group_services"] for item in categories.data))
 				capabilities = self.client.get("/api/v1/partner/booking-capabilities/", **self.headers)
 				self.assertFalse(capabilities.data["allows_group_services"])
 				response = self.client.patch(f"/api/v1/partner/services/{self.service.id}/", {
