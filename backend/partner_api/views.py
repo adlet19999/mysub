@@ -1167,7 +1167,9 @@ class PartnerProfileView(APIView):
 		profile, error_response = get_partner_profile(request)
 		if error_response is not None:
 			return error_response
-		for field in ("company_name", "business_category", "address", "description", "city", "working_hours", "website", "instagram"):
+		if "business_category" in request.data and str(request.data.get("business_category") or "").strip() != profile.business_category:
+			return Response({"message": "Категорию бизнеса изменить нельзя"}, status=400)
+		for field in ("company_name", "address", "description", "city", "working_hours", "website", "instagram"):
 			if field in request.data:
 				setattr(profile, field, str(request.data.get(field) or "").strip())
 		if "full_name" in request.data:
@@ -1392,8 +1394,8 @@ class BusinessOfferReorderView(APIView):
 			profile.company_name = str(company_name).strip()
 
 		business_category = request.data.get("business_category")
-		if business_category is not None:
-			profile.business_category = str(business_category).strip()
+		if business_category is not None and str(business_category).strip() != profile.business_category:
+			return Response({"message": "Категорию бизнеса изменить нельзя"}, status=400)
 
 		address = request.data.get("address")
 		if address is not None:

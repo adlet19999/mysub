@@ -224,12 +224,19 @@ class CrmLifecycleTests(LifecycleFixture, TestCase):
         self.assertEqual(duplicate.status_code, 409)
         update = self.client.patch(
             "/api/v1/partner/profile/",
-            {"city": "Almaty", "description": "Launch test studio"},
+            {"city": "Almaty", "description": "Launch test studio", "business_category": self.category.name},
             format="json", **self.headers,
         )
         self.assertEqual(update.status_code, 200)
         self.partner.refresh_from_db()
         self.assertEqual(self.partner.city, "Almaty")
+        change = self.client.patch(
+            "/api/v1/partner/profile/", {"business_category": "Досуг", "city": "Astana"},
+            format="json", **self.headers,
+        )
+        self.assertEqual(change.status_code, 400)
+        self.partner.refresh_from_db()
+        self.assertEqual((self.partner.business_category, self.partner.city), (self.category.name, "Almaty"))
         catalog = self.client.get("/api/v1/mobile/catalog/partners/", {"search": "Launch CRM"})
         self.assertEqual(catalog.status_code, 200)
         self.assertEqual([p["id"] for p in catalog.data["data"]], [self.partner.id])

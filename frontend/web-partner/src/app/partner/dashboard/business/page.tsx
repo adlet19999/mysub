@@ -285,7 +285,7 @@ export default function PartnerBusinessPage() {
     setMessage("");
     setError("");
     try {
-      const { business_photo_url: _businessPhotoUrl, business_photo_urls, ...profileFields } = profile;
+      const { business_photo_url: _businessPhotoUrl, business_category: _businessCategory, business_photo_urls, ...profileFields } = profile;
       const body = {
         ...profileFields,
         business_photo_urls: business_photo_urls.filter((photo) => !photo.startsWith("data:image/")),
@@ -354,7 +354,7 @@ export default function PartnerBusinessPage() {
             <h3>Основная информация</h3>
             <div className={styles.fieldGrid}>
               <label><span>Название бизнеса</span><input value={profile.company_name} onChange={(event) => updateProfile("company_name", event.target.value)} disabled={loading} /></label>
-              <label><span>Основная категория</span><input value={profile.business_category} onChange={(event) => updateProfile("business_category", event.target.value)} disabled={loading} /></label>
+              <label><span>Основная категория</span><input value={profile.business_category} readOnly disabled /></label>
               <label><span>Описание</span><textarea value={profile.description} onChange={(event) => updateProfile("description", event.target.value)} disabled={loading} /></label>
               <label><span>Город</span><input value={profile.city} onChange={(event) => updateProfile("city", event.target.value)} disabled={loading} /></label>
               <label><span>Адрес</span><input value={profile.address} onChange={(event) => updateProfile("address", event.target.value)} disabled={loading} /></label>
