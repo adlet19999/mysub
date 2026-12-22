@@ -12,7 +12,7 @@ from openpyxl.utils import get_column_letter
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import Booking
+from .models import Booking, PartnerAnalyticsConfig
 from .views import get_partner_profile, request_actor_role, tenant_from_request, to_aware_datetime
 
 COMPLETED_STATUSES = {"completed", "done", "завершен", "завершена"}
@@ -439,7 +439,85 @@ class PartnerAnalyticsView(APIView):
         if param_error is not None:
             return param_error
         payload, _ = _build_analytics(partner_profile, tenant_from_request(request), params)
+        config = PartnerAnalyticsConfig.objects.filter(partner_profile=partner_profile).first()
+        payload["widgets"] = config.widgets if config and isinstance(config.widgets, list) else []
         return Response(payload)
+
+
+def _validate_widgets(raw_widgets):
+    if not isinstance(raw_widgets, list):
+        return None, "widgets должен быть массивом"
+    if len(raw_widgets) > 30:
+        return None, "Максимум 30 виджетов на дашборде"
+    valid_datasets = {"timeline", "by_service", "by_specialist", "by_status", "by_weekday", "by_hour", "by_source"}
+    valid_metrics = {"revenue", "bookings", "completed", "cancelled"}
+    valid_chart_types = {"bar", "line", "area", "pie", "horizontal"}
+    valid_kpis = {
+        "revenue", "total_bookings", "completed_bookings", "cancelled_bookings",
+        "no_show_bookings", "average_check", "unique_clients", "mobile_bookings", "completion_rate",
+    }
+    cleaned = []
+    for item in raw_widgets:
+        if not isinstance(item, dict):
+            return None, "Каждый виджет должен быть объектом"
+        widget_id = str(item.get("id") or "").strip()[:64]
+        kind = str(item.get("kind") or "").strip()
+        title = str(item.get("title") or "").strip()[:120]
+        if not widget_id or not title or kind not in {"chart", "kpi"}:
+            return None, "Некорректные параметры виджета"
+        if kind == "kpi":
+            kpi_metric = str(item.get("kpiMetric") or "").strip()
+            if kpi_metric not in valid_kpis:
+                return None, "Неизвестный показатель KPI"
+            cleaned.append({
+                "id": widget_id,
+                "kind": "kpi",
+                "title": title,
+                "kpiMetric": kpi_metric,
+                "accent": bool(item.get("accent", False)),
+            })
+        else:
+            dataset = str(item.get("dataset") or "").strip()
+            metric = str(item.get("metric") or "").strip()
+            chart_type = str(item.get("chartType") or "").strip()
+            if dataset not in valid_datasets or metric not in valid_metrics or chart_type not in valid_chart_types:
+                return None, "Некорректные настройки графика"
+            cleaned.append({
+                "id": widget_id,
+                "kind": "chart",
+                "title": title,
+                "dataset": dataset,
+                "metric": metric,
+                "chartType": chart_type,
+                "wide": bool(item.get("wide", False)),
+            })
+    return cleaned, None
+
+
+class PartnerAnalyticsLayoutView(APIView):
+    def get(self, request):
+        if request_actor_role(request) == "manager":
+            return Response({"message": "Доступ к аналитике разрешён только партнёру"}, status=403)
+        partner_profile, error_response = get_partner_profile(request)
+        if error_response is not None:
+            return error_response
+        config = PartnerAnalyticsConfig.objects.filter(partner_profile=partner_profile).first()
+        return Response({"widgets": config.widgets if config and isinstance(config.widgets, list) else []})
+
+    def put(self, request):
+        if request_actor_role(request) == "manager":
+            return Response({"message": "Настройка аналитики разрешена только партнёру"}, status=403)
+        partner_profile, error_response = get_partner_profile(request)
+        if error_response is not None:
+            return error_response
+        cleaned, error = _validate_widgets(request.data.get("widgets"))
+        if error:
+            return Response({"message": error}, status=400)
+        config, _ = PartnerAnalyticsConfig.objects.update_or_create(
+            partner_profile=partner_profile,
+            defaults={"widgets": cleaned},
+        )
+        return Response({"widgets": config.widgets})
 
 
 class PartnerAnalyticsExportView(APIView):

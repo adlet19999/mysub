@@ -63,6 +63,7 @@ type AnalyticsPayload = {
   by_weekday: { key: string; label: string; bookings: number; revenue: number }[];
   by_hour: { hour: string; bookings: number }[];
   filters: { specialists: string[]; services: string[] };
+  widgets?: DashboardWidget[];
 };
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE?.trim() || "/api/v1";
@@ -197,6 +198,7 @@ export default function PartnerAnalyticsPage() {
   const [exporting, setExporting] = useState<"" | "xlsx" | "csv">("");
 
   const [widgets, setWidgets] = useState<DashboardWidget[]>([]);
+  const [layoutLoaded, setLayoutLoaded] = useState(false);
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [newKind, setNewKind] = useState<"chart" | "kpi">("chart");
   const [newTitle, setNewTitle] = useState("");
@@ -225,26 +227,33 @@ export default function PartnerAnalyticsPage() {
     }
   }, []);
 
-  useEffect(() => {
-    if (!storageKey || typeof window === "undefined") return;
+  async function saveLayoutToServer(nextWidgets: DashboardWidget[]) {
+    if (!partnerEmail) return;
     try {
-      const saved = localStorage.getItem(storageKey);
-      if (!saved) {
-        setWidgets([]);
-        return;
+      const response = await fetch(`${API_BASE}/partner/analytics/layout/`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Tenant": TENANT_DEFAULT,
+          "X-Partner-Email": partnerEmail,
+        },
+        body: JSON.stringify({ widgets: nextWidgets }),
+      });
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => null)) as { message?: string } | null;
+        setError(payload?.message || "Не удалось сохранить раскладку дашборда");
       }
-      const parsed = JSON.parse(saved) as { widgets?: DashboardWidget[] };
-      setWidgets(Array.isArray(parsed.widgets) ? parsed.widgets : []);
     } catch {
-      setWidgets([]);
+      setError("Не удалось сохранить раскладку дашборда");
     }
-  }, [storageKey]);
+  }
 
   function persistLayout(nextWidgets: DashboardWidget[]) {
     setWidgets(nextWidgets);
     if (storageKey && typeof window !== "undefined") {
       localStorage.setItem(storageKey, JSON.stringify({ widgets: nextWidgets }));
     }
+    void saveLayoutToServer(nextWidgets);
   }
 
   function buildQueryParams() {
@@ -275,6 +284,26 @@ export default function PartnerAnalyticsPage() {
         const payload = (await response.json()) as AnalyticsPayload & { message?: string };
         if (!response.ok) throw new Error(payload.message || "Не удалось загрузить аналитику");
         setData(payload);
+        if (!layoutLoaded) {
+          const serverWidgets = Array.isArray(payload.widgets) ? payload.widgets : [];
+          if (serverWidgets.length > 0) {
+            setWidgets(serverWidgets);
+          } else if (storageKey && typeof window !== "undefined") {
+            try {
+              const localRaw = localStorage.getItem(storageKey);
+              const localParsed = localRaw ? (JSON.parse(localRaw) as { widgets?: DashboardWidget[] }) : null;
+              if (Array.isArray(localParsed?.widgets) && localParsed.widgets.length > 0) {
+                setWidgets(localParsed.widgets);
+                void saveLayoutToServer(localParsed.widgets);
+              } else {
+                setWidgets([]);
+              }
+            } catch {
+              setWidgets([]);
+            }
+          }
+          setLayoutLoaded(true);
+        }
       } catch (cause) {
         if (!controller.signal.aborted) {
           setError(cause instanceof Error ? cause.message : "Не удалось загрузить аналитику");

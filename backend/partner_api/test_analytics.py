@@ -166,3 +166,23 @@ class PartnerAnalyticsTests(TestCase):
         )
         self.assertEqual(inverted.status_code, 400)
         self.assertEqual(too_wide.status_code, 400)
+
+    def test_partner_layout_persists_in_database_and_blocks_manager(self):
+        widgets = [
+            {"id": "k1", "kind": "kpi", "title": "Выручка", "kpiMetric": "revenue", "accent": True},
+            {"id": "c1", "kind": "chart", "title": "По услугам", "dataset": "by_service", "metric": "revenue", "chartType": "pie", "wide": False},
+        ]
+        saved = self.client.put("/api/v1/partner/analytics/layout/", {"widgets": widgets}, format="json", **self.owner_headers)
+        self.assertEqual(saved.status_code, 200)
+        self.assertEqual(len(saved.data["widgets"]), 2)
+
+        fetched = self.client.get(
+            "/api/v1/partner/analytics/",
+            {"date_from": self.today.isoformat(), "date_to": self.today.isoformat()},
+            **self.owner_headers,
+        )
+        self.assertEqual(fetched.status_code, 200)
+        self.assertEqual(fetched.data["widgets"], widgets)
+
+        mgr_put = self.client.put("/api/v1/partner/analytics/layout/", {"widgets": []}, format="json", **self.manager_headers)
+        self.assertEqual(mgr_put.status_code, 403)

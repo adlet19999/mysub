@@ -247,4 +247,14 @@ class BusinessOffer(models.Model):
 	display_order = models.PositiveIntegerField(default=0)
 	created_at = models.DateTimeField(auto_now_add=True)
 
+
+class PartnerAnalyticsConfig(models.Model):
+	partner_profile = models.OneToOneField(
+		"common_api.PartnerProfile",
+		on_delete=models.CASCADE,
+		related_name="analytics_config",
+	)
+	widgets = models.JSONField(default=list, blank=True)
+	updated_at = models.DateTimeField(auto_now=True)
+
 # Create your models here.

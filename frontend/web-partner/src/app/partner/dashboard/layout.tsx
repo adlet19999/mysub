@@ -7,6 +7,7 @@ import styles from "./layout.module.css";
 import { BookingCapabilities } from "../../../lib/bookingCapabilities";
 
 const iconStatistics = "/statistics.svg";
+const iconAnalytics = "/analytics.svg";
 const iconMyBusiness = "/mybusiness.svg";
 const iconCategories = "/categories.svg";
 const iconSpecialists = "/specialists.svg";
@@ -44,12 +45,6 @@ const topMenu: MenuItem[] = [
     match: (pathname) => pathname === "/partner/dashboard",
   },
   {
-    label: "Аналитика",
-    icon: iconStatistics,
-    href: "/partner/dashboard/analytics",
-    match: (pathname) => pathname.startsWith("/partner/dashboard/analytics"),
-  },
-  {
     label: "Мой бизнес",
     icon: iconMyBusiness,
     href: "/partner/dashboard/business",
@@ -66,6 +61,12 @@ const topMenu: MenuItem[] = [
   { label: "Менеджеры", icon: iconManagers, href: "/partner/dashboard/managers" },
   { label: "Группы и абонементы", icon: iconSpecialists, href: "/partner/dashboard/groups" },
   { label: "Отзывы", icon: iconReviews },
+  {
+    label: "Аналитика",
+    icon: iconAnalytics,
+    href: "/partner/dashboard/analytics",
+    match: (pathname) => pathname.startsWith("/partner/dashboard/analytics"),
+  },
 ];
 
 const bottomMenu: MenuItem[] = [
