@@ -127,6 +127,8 @@ export default function PartnerDashboardPage() {
   const [calendarMonth, setCalendarMonth] = useState(() => new Date());
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
+  const [pageSize, setPageSize] = useState<10 | 20 | 50 | 100>(10);
+  const [currentPage, setCurrentPage] = useState(1);
 
   useEffect(() => {
     const raw = localStorage.getItem("partner_auth_user");
@@ -214,6 +216,29 @@ export default function PartnerDashboardPage() {
     { label: "Завершено", value: String(filteredRows.filter((row) => row.status === "completed").length) },
     { label: "Выручка", value: formatTenge(filteredRows.filter((row) => row.status === "completed").reduce((sum, row) => sum + (row.sum ?? 0), 0)) },
   ], [filteredRows]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [dateFrom, dateTo, statusFilter, serviceFilter, specialistFilter, clientQuery, pageSize]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const startIndex = (safePage - 1) * pageSize;
+  const paginatedRows = useMemo(
+    () => filteredRows.slice(startIndex, startIndex + pageSize),
+    [filteredRows, startIndex, pageSize],
+  );
+  const visiblePageNumbers = useMemo(() => {
+    const pages: (number | "ellipsis")[] = [];
+    for (let page = 1; page <= totalPages; page += 1) {
+      if (page === 1 || page === totalPages || Math.abs(page - safePage) <= 1) {
+        pages.push(page);
+      } else if (pages[pages.length - 1] !== "ellipsis") {
+        pages.push("ellipsis");
+      }
+    }
+    return pages;
+  }, [safePage, totalPages]);
 
   const statusOptions = [...new Set(bookings.map((booking) => booking.status).filter(Boolean))];
   const serviceOptions = [...new Set(services.map((service) => service.name).filter(Boolean))].sort();
@@ -346,10 +371,67 @@ export default function PartnerDashboardPage() {
             {isLoading && <tr><td colSpan={8} className={styles.emptyState}>Загрузка записей...</td></tr>}
             {!isLoading && loadError && <tr><td colSpan={8} className={styles.emptyState}>{loadError}</td></tr>}
             {!isLoading && !loadError && filteredRows.length === 0 && <tr><td colSpan={8} className={styles.emptyState}>Записей по выбранным фильтрам нет.</td></tr>}
-            {!isLoading && !loadError && filteredRows.map((row) => <tr key={row.id}><td>{row.date}</td><td>{row.client_name}</td><td>{row.client_phone}</td><td>{row.service}</td><td>{row.manager_name || "Не назначен"}</td><td className={styles.center}><Badge value={row.statusLabel} type="status" /></td><td className={styles.center}><Badge value={row.subscription} type="subscription" /></td><td>{row.sum === null ? "-" : formatTenge(row.sum)}</td></tr>)}
+            {!isLoading && !loadError && paginatedRows.map((row) => <tr key={row.id}><td>{row.date}</td><td>{row.client_name}</td><td>{row.client_phone}</td><td>{row.service}</td><td>{row.manager_name || "Не назначен"}</td><td className={styles.center}><Badge value={row.statusLabel} type="status" /></td><td className={styles.center}><Badge value={row.subscription} type="subscription" /></td><td>{row.sum === null ? "-" : formatTenge(row.sum)}</td></tr>)}
           </tbody>
         </table>
       </div>
+
+      {!isLoading && !loadError && filteredRows.length > 0 && (
+        <div className={styles.paginationBar}>
+          <div className={styles.paginationInfo}>
+            <label htmlFor="stats-page-size">Показывать</label>
+            <select
+              id="stats-page-size"
+              value={pageSize}
+              onChange={(event) => setPageSize(Number(event.target.value) as 10 | 20 | 50 | 100)}
+            >
+              <option value={10}>10</option>
+              <option value={20}>20</option>
+              <option value={50}>50</option>
+              <option value={100}>100</option>
+            </select>
+            <span>
+              Показано {startIndex + 1}–{Math.min(startIndex + pageSize, filteredRows.length)} из {filteredRows.length}
+            </span>
+          </div>
+
+          <nav className={styles.paginationControls} aria-label="Пагинация таблицы">
+            <button
+              type="button"
+              className={styles.pageButton}
+              disabled={safePage <= 1}
+              onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
+              aria-label="Предыдущая страница"
+            >
+              ‹
+            </button>
+            {visiblePageNumbers.map((item, idx) =>
+              item === "ellipsis" ? (
+                <span key={`ellipsis-${idx}`} className={styles.pageEllipsis}>…</span>
+              ) : (
+                <button
+                  key={item}
+                  type="button"
+                  className={`${styles.pageButton} ${item === safePage ? styles.pageButtonActive : ""}`}
+                  aria-current={item === safePage ? "page" : undefined}
+                  onClick={() => setCurrentPage(item)}
+                >
+                  {item}
+                </button>
+              ),
+            )}
+            <button
+              type="button"
+              className={styles.pageButton}
+              disabled={safePage >= totalPages}
+              onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))}
+              aria-label="Следующая страница"
+            >
+              ›
+            </button>
+          </nav>
+        </div>
+      )}
     </section>
   );
 }

@@ -433,6 +433,74 @@
   color: #6b7280;
 }
 
+.paginationBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 4px;
+}
+
+.paginationInfo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  color: #6b7280;
+  font-size: 14px;
+}
+
+.paginationInfo select {
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #1e1e1e;
+  font-size: 14px;
+}
+
+.paginationControls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pageButton {
+  min-width: 36px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #1e1e1e;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.pageButton:hover:not(:disabled) {
+  border-color: #1f5f4d;
+  color: #1f5f4d;
+}
+
+.pageButton:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.pageButtonActive {
+  background: #1f5f4d;
+  border-color: #1f5f4d;
+  color: #ffffff !important;
+}
+
+.pageEllipsis {
+  padding: 0 4px;
+  color: #6b7280;
+}
+
 @media (max-width: 1220px) {
   .filterInputs {
     flex-direction: column;
