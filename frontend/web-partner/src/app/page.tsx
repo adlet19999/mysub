@@ -29,6 +29,41 @@ export const metadata: Metadata = {
 
 type Stats = { partners: number; services: number; subscriptions: number; bookings: number };
 type CategoriesPayload = { categories: { id: number; name: string }[] };
+type SubscriptionPlan = {
+  id: number;
+  name: string;
+  monthly_price: string | number;
+  duration_months: number;
+  description: string;
+};
+type PlansPayload = { data: SubscriptionPlan[] };
+
+const PLAN_THEMES = [
+  styles.planThemeEmerald,
+  styles.planThemeMagenta,
+  styles.planThemeIndigo,
+  styles.planThemeSunset,
+  styles.planThemeGold,
+];
+
+function formatMonths(months: number): string {
+  const mod100 = months % 100;
+  const mod10 = months % 10;
+  if (mod100 >= 11 && mod100 <= 14) return `${months} месяцев`;
+  if (mod10 === 1) return `${months} месяц`;
+  if (mod10 >= 2 && mod10 <= 4) return `${months} месяца`;
+  return `${months} месяцев`;
+}
+
+function planDays(months: number): number {
+  if (months === 12) return 365;
+  if (months === 24) return 730;
+  return months * 30;
+}
+
+function formatKzt(value: number): string {
+  return `${Math.round(value).toLocaleString("ru-RU")} ₸`;
+}
 
 const STAT_LABELS: { key: keyof Stats; label: string; hint: string }[] = [
   { key: "partners", label: "Партнёры", hint: "проверенные компании" },
@@ -90,11 +125,18 @@ async function loadJson<T>(path: string): Promise<T | null> {
 }
 
 export default async function HomePage() {
-  const [stats, categoriesPayload] = await Promise.all([
+  const [stats, categoriesPayload, plansPayload] = await Promise.all([
     loadJson<Stats>("/api/v1/common/public-stats/"),
     loadJson<CategoriesPayload>("/api/v1/common/business-categories/"),
+    loadJson<PlansPayload>("/api/v1/mobile/subscriptions/plans/"),
   ]);
   const categories = categoriesPayload?.categories ?? [];
+  const plans = [...(plansPayload?.data ?? [])].sort(
+    (left, right) => left.duration_months - right.duration_months || Number(left.monthly_price) - Number(right.monthly_price),
+  );
+  const popularPlanId =
+    plans.find((plan) => plan.duration_months === 12)?.id ??
+    (plans.length >= 3 ? plans[Math.floor(plans.length / 2)].id : null);
 
   return (
     <div className={styles.site}>
@@ -176,6 +218,87 @@ export default async function HomePage() {
                     <small>{item.hint}</small>
                   </div>
                 ))}
+              </div>
+            </div>
+          </section>
+        ) : null}
+
+        {plans.length ? (
+          <section id="plans" className={styles.plansSection}>
+            <div className={styles.container}>
+              <header className={styles.sectionHead}>
+                <p className={styles.eyebrowLight}>
+                  <Sparkles size={14} aria-hidden /> Тарифы подписок
+                </p>
+                <h2 className={styles.plansTitle}>Выберите свою подписку {COMPANY.brand}</h2>
+                <p className={styles.plansLead}>
+                  Актуальные тарифы на все категории услуг. Чем длиннее период — тем выгоднее стоимость месяца.
+                </p>
+              </header>
+
+              <div className={styles.plansGrid}>
+                {plans.map((plan, index) => {
+                  const monthly = Number(plan.monthly_price) || 0;
+                  const total = monthly * plan.duration_months;
+                  const days = planDays(plan.duration_months);
+                  const isPopular = plan.id === popularPlanId;
+                  const themeClass = PLAN_THEMES[index % PLAN_THEMES.length];
+
+                  return (
+                    <article
+                      key={plan.id}
+                      className={`${styles.planCard} ${themeClass} ${isPopular ? styles.planCardPopular : ""}`}
+                    >
+                      {isPopular ? (
+                        <div className={styles.planRibbon}>
+                          <Sparkles size={14} aria-hidden /> Самый популярный
+                        </div>
+                      ) : null}
+
+                      <div className={styles.planBanner} aria-hidden>
+                        <span className={styles.planDays}>{days}</span>
+                        <span className={styles.planDaysLabel}>дней</span>
+                      </div>
+
+                      <div className={styles.planBody}>
+                        <div className={styles.planHeading}>
+                          <h3>{plan.name}</h3>
+                          <span className={styles.planDuration}>{formatMonths(plan.duration_months)}</span>
+                        </div>
+
+                        <div className={styles.planPriceRow}>
+                          <strong>{formatKzt(monthly)}</strong>
+                          <span>в месяц</span>
+                        </div>
+                        <p className={styles.planTotal}>
+                          {formatKzt(total)} за {formatMonths(plan.duration_months)}
+                        </p>
+
+                        <ul className={styles.planFeatures}>
+                          {plan.description ? (
+                            <li><Check size={16} aria-hidden /> {plan.description}</li>
+                          ) : null}
+                          {stats && stats.partners > 0 ? (
+                            <li><Store size={16} aria-hidden /> {stats.partners.toLocaleString("ru-RU")} партнёров в каталоге</li>
+                          ) : null}
+                          {stats && stats.services > 0 ? (
+                            <li><CalendarDays size={16} aria-hidden /> {stats.services.toLocaleString("ru-RU")} услуг для онлайн-записи</li>
+                          ) : null}
+                          <li><Crown size={16} aria-hidden /> Доступ ко всем категориям сервиса</li>
+                        </ul>
+
+                        <div className={styles.planActions}>
+                          <Link href="/#company" className={styles.planPrimaryBtn}>
+                            Оформить подписку
+                          </Link>
+                          <Link href="/#how" className={styles.planSecondaryBtn}>
+                            Как это работает
+                          </Link>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
               </div>
             </div>
           </section>

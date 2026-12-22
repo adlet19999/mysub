@@ -438,6 +438,7 @@
   position: relative;
   z-index: 3;
   margin-top: -72px;
+  padding-bottom: 72px;
 }
 
 .stats {
@@ -477,6 +478,256 @@
 .statItem small {
   color: var(--muted);
   font-size: 0.82rem;
+}
+
+/* Тарифы подписок */
+
+.plansSection {
+  padding: 96px 0;
+  scroll-margin-top: 76px;
+  background:
+    radial-gradient(640px 380px at 14% 12%, rgba(201, 174, 114, 0.16), transparent 65%),
+    radial-gradient(680px 420px at 88% 88%, rgba(22, 91, 70, 0.45), transparent 65%),
+    linear-gradient(160deg, #0b2920 0%, #061813 100%);
+  color: #fff;
+}
+
+.plansTitle {
+  color: #fff;
+}
+
+.plansLead {
+  color: rgba(255, 255, 255, 0.76) !important;
+}
+
+.plansGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(255px, 1fr));
+  gap: 20px;
+  align-items: stretch;
+  padding-top: 18px;
+}
+
+.planCard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  color: var(--ink);
+  border-radius: 26px;
+  padding: 14px;
+  box-shadow: 0 24px 54px rgba(0, 0, 0, 0.28);
+  transition: transform 0.22s ease, box-shadow 0.22s ease;
+}
+
+.planCard:hover {
+  transform: translateY(-6px);
+  box-shadow: 0 32px 64px rgba(0, 0, 0, 0.38);
+}
+
+.planCardPopular {
+  box-shadow: 0 0 0 3px #3dd68c, 0 28px 64px rgba(0, 0, 0, 0.36);
+}
+
+.planRibbon {
+  position: absolute;
+  top: -18px;
+  left: 20px;
+  right: 20px;
+  height: 34px;
+  border-radius: 14px 14px 0 0;
+  background: linear-gradient(90deg, #27c777 0%, #4ee393 100%);
+  color: #052617;
+  font-size: 13px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.planBanner {
+  position: relative;
+  overflow: hidden;
+  height: 136px;
+  border-radius: 18px;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  color: #fff;
+  background: var(--plan-banner);
+}
+
+.planBanner::after {
+  content: "";
+  position: absolute;
+  width: 150px;
+  height: 150px;
+  right: -32px;
+  bottom: -48px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.planDays {
+  position: relative;
+  z-index: 1;
+  font-size: 3.1rem;
+  font-weight: 800;
+  line-height: 0.95;
+  letter-spacing: -0.04em;
+  text-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+}
+
+.planDaysLabel {
+  position: relative;
+  z-index: 1;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  opacity: 0.9;
+}
+
+.planThemeEmerald {
+  --plan-accent: #0f766e;
+  --plan-banner: linear-gradient(135deg, #22c55e 0%, #0d9488 55%, #065f46 100%);
+}
+
+.planThemeMagenta {
+  --plan-accent: #a21caf;
+  --plan-banner: linear-gradient(135deg, #f472b6 0%, #d946ef 52%, #7e22ce 100%);
+}
+
+.planThemeIndigo {
+  --plan-accent: #2563eb;
+  --plan-banner: linear-gradient(135deg, #38bdf8 0%, #4f46e5 55%, #4c1d95 100%);
+}
+
+.planThemeSunset {
+  --plan-accent: #e11d48;
+  --plan-banner: linear-gradient(135deg, #fb923c 0%, #f43f5e 55%, #9f1239 100%);
+}
+
+.planThemeGold {
+  --plan-accent: #9a6b1f;
+  --plan-banner: linear-gradient(135deg, #f3e4bd 0%, #c9ae72 52%, #7c5c22 100%);
+}
+
+.planBody {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  padding: 18px 10px 8px;
+}
+
+.planHeading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.planHeading h3 {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: var(--plan-accent);
+}
+
+.planDuration {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.planPriceRow {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.planPriceRow strong {
+  font-size: 1.85rem;
+  line-height: 1.1;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.planPriceRow span {
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.planTotal {
+  margin: 4px 0 18px;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.planFeatures {
+  list-style: none;
+  margin: 0 0 22px;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+  font-size: 0.92rem;
+  color: #374151;
+}
+
+.planFeatures li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  line-height: 1.4;
+}
+
+.planFeatures svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: var(--plan-accent);
+}
+
+.planActions {
+  margin-top: auto;
+  display: grid;
+  gap: 8px;
+}
+
+.planPrimaryBtn,
+.planSecondaryBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 44px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: transform 0.16s, background 0.16s, border-color 0.16s;
+}
+
+.planPrimaryBtn {
+  background: var(--green-dark);
+  color: #fff !important;
+}
+
+.planPrimaryBtn:hover {
+  background: var(--green);
+  transform: translateY(-1px);
+}
+
+.planSecondaryBtn {
+  border: 1px solid #d5dfda;
+  color: var(--ink) !important;
+}
+
+.planSecondaryBtn:hover {
+  border-color: var(--green);
+  background: var(--tint);
 }
 
 /* Разделы */

@@ -7,6 +7,7 @@ import { COMPANY } from "../lib/company";
 import styles from "./site.module.css";
 
 const NAV_LINKS = [
+  { href: "/#plans", label: "Тарифы" },
   { href: "/#features", label: "Возможности" },
   { href: "/#how", label: "Как это работает" },
   { href: "/#categories", label: "Категории" },
