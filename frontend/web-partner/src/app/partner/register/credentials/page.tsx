@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { SelectDropdown } from "../../../../components/SelectDropdown";
 import styles from "./page.module.css";
 
 const RU_PHONE_RE = /^\+7\d{10}$/;
@@ -56,6 +57,8 @@ function formatRuPhone(rawPhone: string): string {
 export default function PartnerRegisterCredentialsPage() {
   const router = useRouter();
   const [phone, setPhone] = useState("+7");
+  const [businessType, setBusinessType] = useState("");
+  const [city, setCity] = useState("almaty");
   const [categories, setCategories] = useState<Array<{ id: number; name: string }>>([]);
   const [categoryError, setCategoryError] = useState("");
 
@@ -205,10 +208,14 @@ export default function PartnerRegisterCredentialsPage() {
 
             <div className={styles.formGroup}>
               <label htmlFor="business-type">Категория бизнеса *</label>
-              <select id="business-type" defaultValue="" required>
-                <option value="" disabled>{categories.length ? "Выберите категорию" : "Нет доступных категорий"}</option>
-                {categories.map((category) => <option key={category.id} value={category.name}>{category.name}</option>)}
-              </select>
+              <SelectDropdown
+                id="business-type"
+                ariaLabel="Категория бизнеса"
+                value={businessType}
+                placeholder={categories.length ? "Выберите категорию" : "Нет доступных категорий"}
+                onChange={setBusinessType}
+                options={categories.map((category) => ({ value: category.name, label: category.name }))}
+              />
               {categoryError ? <p role="alert">{categoryError}</p> : null}
             </div>
 
@@ -219,11 +226,17 @@ export default function PartnerRegisterCredentialsPage() {
 
             <div className={styles.formGroup}>
               <label htmlFor="city">Город</label>
-              <select id="city" defaultValue="almaty">
-                <option value="almaty">Алматы</option>
-                <option value="astana">Астана</option>
-                <option value="shymkent">Шымкент</option>
-              </select>
+              <SelectDropdown
+                id="city"
+                ariaLabel="Город"
+                value={city}
+                onChange={setCity}
+                options={[
+                  { value: "almaty", label: "Алматы" },
+                  { value: "astana", label: "Астана" },
+                  { value: "shymkent", label: "Шымкент" },
+                ]}
+              />
             </div>
 
             <div className={styles.formGroup}>

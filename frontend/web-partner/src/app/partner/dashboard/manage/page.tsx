@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import styles from "./page.module.css";
 import { compressImageFileToDataUrl } from "../../../../lib/imageCompression";
+import { SelectDropdown } from "../../../../components/SelectDropdown";
 import { useDraggableModal } from "../../../../lib/useDraggableModal";
 
 type Category = { id: number; name: string; is_active: boolean; allows_group_services: boolean };
@@ -586,16 +587,20 @@ export default function PartnerManagePage() {
           </div>
 
           <div className={styles.footerTools}>
-            <label htmlFor="offers-limit">Показывать</label>
-            <select
-              id="offers-limit"
-              value={offerPageSize}
-              onChange={(event) => setOfferPageSize(Number(event.target.value) as 10 | 20 | 50)}
-            >
-              <option value={10}>10</option>
-              <option value={20}>20</option>
-              <option value={50}>50</option>
-            </select>
+            <span>Показывать</span>
+            <div style={{ width: 84 }}>
+              <SelectDropdown
+                size="sm"
+                ariaLabel="Показывать строк"
+                value={String(offerPageSize)}
+                onChange={(val) => setOfferPageSize(Number(val) as 10 | 20 | 50)}
+                options={[
+                  { value: "10", label: "10" },
+                  { value: "20", label: "20" },
+                  { value: "50", label: "50" },
+                ]}
+              />
+            </div>
             <span>
               Показано {displayedServices.length} из {visibleServices.length}
             </span>
@@ -661,18 +666,16 @@ export default function PartnerManagePage() {
 
                 <label>
                   Направление услуги
-                  <select
+                  <SelectDropdown
+                    ariaLabel="Направление услуги"
                     value={offerForm.kindId}
-                    onChange={(event) => setOfferForm((prev) => ({ ...prev, kindId: event.target.value }))}
-                    required
-                  >
-                    <option value="">Не выбрано</option>
-                    {kindsForSelectedCategory.map((kind) => (
-                      <option key={kind.id} value={kind.id}>
-                        {kind.name}
-                      </option>
-                    ))}
-                  </select>
+                    placeholder="Не выбрано"
+                    onChange={(val) => setOfferForm((prev) => ({ ...prev, kindId: val }))}
+                    options={[
+                      { value: "", label: "Не выбрано" },
+                      ...kindsForSelectedCategory.map((kind) => ({ value: String(kind.id), label: kind.name })),
+                    ]}
+                  />
                   {offerSaveError ? <p className={styles.formError}>{offerSaveError}</p> : null}
                 </label>
 
@@ -709,27 +712,37 @@ export default function PartnerManagePage() {
                 </div>
 
                 <label>Интервал времени (мин)
-                  <select value={offerForm.slotIntervalMinutes} onChange={(event) => setOfferForm((prev) => ({ ...prev, slotIntervalMinutes: event.target.value }))}>
-                    <option value="">Стандартный</option>
-                    {[1, 2, 3, 4, 5, 6, 8, 9, 10, 12, 15, 16, 18, 20, 24, 30, 36, 40, 45, 48, 60, 72, 80, 90, 120].map((interval) => <option key={interval} value={interval}>{interval} мин</option>)}
-                  </select>
+                  <SelectDropdown
+                    ariaLabel="Интервал времени"
+                    value={offerForm.slotIntervalMinutes}
+                    onChange={(val) => setOfferForm((prev) => ({ ...prev, slotIntervalMinutes: val }))}
+                    options={[
+                      { value: "", label: "Стандартный" },
+                      ...[1, 2, 3, 4, 5, 6, 8, 9, 10, 12, 15, 16, 18, 20, 24, 30, 36, 40, 45, 48, 60, 72, 80, 90, 120].map((interval) => ({
+                        value: String(interval),
+                        label: `${interval} мин`,
+                      })),
+                    ]}
+                  />
                 </label>
                 <p>Интервал задаёт шаг времени начала, а длительность — время занятости. Занятые интервалы не предлагаются клиенту. Стандартный интервал сохраняет прежнюю сетку: 15 минут в кабинете и 30 минут в клиентском API.</p>
 
                 <label>
                   Тип услуги
-                  <select
+                  <SelectDropdown
+                    ariaLabel="Тип услуги"
                     value={offerForm.serviceType}
-                    onChange={(event) =>
+                    onChange={(val) =>
                       setOfferForm((prev) => ({
                         ...prev,
-                        serviceType: event.target.value as "individual" | "group",
+                        serviceType: val as "individual" | "group",
                       }))
                     }
-                  >
-                    <option value="individual">Индивидуальный</option>
-                    {allowsGroupServices ? <option value="group">Групповой</option> : null}
-                  </select>
+                    options={[
+                      { value: "individual", label: "Индивидуальный" },
+                      ...(allowsGroupServices ? [{ value: "group", label: "Групповой" }] : []),
+                    ]}
+                  />
                 </label>
 
                 {offerForm.serviceType === "group" ? (
@@ -778,10 +791,15 @@ export default function PartnerManagePage() {
                       <input type="number" min={1} max={365} step={1} required value={offerForm.visitCount} onChange={(event) => setOfferForm((prev) => ({ ...prev, visitCount: event.target.value }))} />
                     </label>
                     <label>Указанная стоимость
-                      <select value={offerForm.passPriceMode} onChange={(event) => setOfferForm((prev) => ({ ...prev, passPriceMode: event.target.value === "total" ? "total" : "per_visit" }))}>
-                        <option value="per_visit">За одно посещение</option>
-                        <option value="total">За весь абонемент</option>
-                      </select>
+                      <SelectDropdown
+                        ariaLabel="Указанная стоимость"
+                        value={offerForm.passPriceMode}
+                        onChange={(val) => setOfferForm((prev) => ({ ...prev, passPriceMode: val === "total" ? "total" : "per_visit" }))}
+                        options={[
+                          { value: "per_visit", label: "За одно посещение" },
+                          { value: "total", label: "За весь абонемент" },
+                        ]}
+                      />
                     </label>
                   </> : null}
                 </div> : null}

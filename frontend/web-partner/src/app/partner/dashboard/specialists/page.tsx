@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import styles from "./page.module.css";
 import { compressImageFileToDataUrl } from "../../../../lib/imageCompression";
+import { SelectDropdown } from "../../../../components/SelectDropdown";
 import { useDraggableModal } from "../../../../lib/useDraggableModal";
 
 type Service = {
@@ -878,18 +879,13 @@ export default function SpecialistsPage() {
               <label>
                 Услуга
                 <div className={styles.kindPickerRow}>
-                  <select
+                  <SelectDropdown
+                    ariaLabel="Услуга"
                     value={form.pendingServiceId}
-                    onChange={(event) => setForm((prev) => ({ ...prev, pendingServiceId: event.target.value }))}
-                    required={!form.selectedServiceIds.length}
-                  >
-                    <option value="" disabled>Выберите созданную услугу</option>
-                    {availableServices.map((service) => (
-                      <option key={service.id} value={service.id}>
-                        {service.name}
-                      </option>
-                    ))}
-                  </select>
+                    placeholder="Выберите созданную услугу"
+                    onChange={(val) => setForm((prev) => ({ ...prev, pendingServiceId: val }))}
+                    options={availableServices.map((service) => ({ value: String(service.id), label: service.name }))}
+                  />
                   <button type="button" className={styles.addKindButton} onClick={addService}>
                     Добавить
                   </button>

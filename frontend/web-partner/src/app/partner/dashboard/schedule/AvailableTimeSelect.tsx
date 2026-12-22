@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { SelectDropdown } from "../../../../components/SelectDropdown";
 import { readApiResponse } from "../../../../lib/apiResponse";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE?.trim() || "/api/v1";
@@ -69,15 +70,43 @@ export default function AvailableTimeSelect(props: Props) {
     return () => controller.abort();
   }, [ready, disabled, query, key, partnerEmail, retry, props.preserveUnavailableValue]);
 
-  if (disabled) return <select className={className} disabled value={value}><option value={value}>{value}</option></select>;
+  if (disabled) {
+    return (
+      <SelectDropdown
+        className={className}
+        ariaLabel="Свободное время"
+        disabled
+        value={value}
+        onChange={() => {}}
+        options={[{ value, label: value || "Не выбрано" }]}
+      />
+    );
+  }
   const loaded = ready && result.key === key;
   const unavailable = loaded && !result.error && Boolean(value) && !result.slots.includes(value) && props.preserveUnavailableValue;
+  const placeholder = !ready
+    ? "Выберите услугу, специалиста и дату"
+    : !loaded
+      ? "Загрузка..."
+      : result.error
+        ? "Ошибка загрузки"
+        : result.slots.length
+          ? "Выберите время"
+          : "Нет свободного времени";
+  const options = [
+    ...(loaded && !result.error ? result.slots.map((slot) => ({ value: slot, label: slot })) : []),
+    ...(unavailable ? [{ value, label: `${value} — недоступно`, disabled: true }] : []),
+  ];
   return <>
-    <select className={className} aria-label="Свободное время" required={props.required ?? true} disabled={!loaded || Boolean(result.error)} value={loaded && (unavailable || result.slots.includes(value)) ? value : ""} onChange={(event) => onChange(event.target.value)}>
-      <option value="">{!ready ? "Выберите услугу, специалиста и дату" : !loaded ? "Загрузка..." : result.error ? "Ошибка загрузки" : result.slots.length ? "Выберите время" : "Нет свободного времени"}</option>
-      {loaded && !result.error ? result.slots.map((slot) => <option key={slot} value={slot}>{slot}</option>) : null}
-      {unavailable ? <option value={value} disabled>{value} — недоступно</option> : null}
-    </select>
+    <SelectDropdown
+      className={className}
+      ariaLabel="Свободное время"
+      disabled={!loaded || Boolean(result.error)}
+      value={loaded && (unavailable || result.slots.includes(value)) ? value : ""}
+      placeholder={placeholder}
+      onChange={onChange}
+      options={options}
+    />
     {unavailable ? <span role="alert">{value} недоступно в этот день. Выберите другое время.</span> : null}
     {loaded && result.error ? <span role="alert">{result.error} <button type="button" onClick={() => {
       setResult({ key: "", slots: [], error: "" });

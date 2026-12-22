@@ -6,6 +6,7 @@ import { readApiResponse } from "../../../../lib/apiResponse";
 import { formatRuPhone } from "../../../../lib/phone";
 import AvailableTimeSelect from "./AvailableTimeSelect";
 import { DatePicker } from "../../../../components/DatePicker";
+import { SelectDropdown } from "../../../../components/SelectDropdown";
 import styles from "../groups/page.module.css";
 import restaurantStyles from "./RestaurantBooking.module.css";
 
@@ -79,7 +80,7 @@ export function RestaurantBookingForm({ email, services, date: initialDate, book
       <div className={styles.dialogBody}><fieldset disabled={busy} className={styles.formFields}>
         <p className={styles.context}>{booking && !booking.restaurant ? "Существующая запись будет привязана к свободному столику. История и сохранённая стоимость останутся." : "Столик назначается автоматически по числу гостей и занятости на два часа."}</p>
         <div className={styles.formGrid}><label>Клиент<input disabled={Boolean(booking)} value={name} onChange={(event) => setName(event.target.value)} maxLength={120} /></label><label>Телефон<input disabled={Boolean(booking)} type="tel" value={phone} onChange={(event) => setPhone(formatRuPhone(event.target.value))} placeholder="+7 (___) ___-__-__" /></label></div>
-        <div className={styles.formGrid}><label>Предложение<select disabled={Boolean(booking?.restaurant)} value={serviceId} onChange={(event) => { setServiceId(event.target.value); setTime(""); }}><option value="">Выберите предложение</option>{services.filter((item) => item.is_active && item.service_type === "individual" && !item.is_pass).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><label>Количество гостей<input type="number" min={1} max={1000} step={1} value={guests} onChange={(event) => setGuests(Number(event.target.value))} /></label></div>
+        <div className={styles.formGrid}><div><span>Предложение</span><SelectDropdown ariaLabel="Предложение" disabled={Boolean(booking?.restaurant)} value={serviceId} placeholder="Выберите предложение" onChange={(val) => { setServiceId(val); setTime(""); }} options={[{ value: "", label: "Выберите предложение" }, ...services.filter((item) => item.is_active && item.service_type === "individual" && !item.is_pass).map((item) => ({ value: String(item.id), label: item.name }))]} /></div><label>Количество гостей<input type="number" min={1} max={1000} step={1} value={guests} onChange={(event) => setGuests(Number(event.target.value))} /></label></div>
         <div className={styles.formGrid}><div><span>Дата</span><DatePicker ariaLabel="Дата брони" min={new Date().toLocaleDateString("en-CA")} value={date} onChange={setDate} /></div><label>Время начала<AvailableTimeSelect restaurant partySize={guests} date={date} serviceIds={serviceId} specialistId="" phone={phone} partnerEmail={email} value={time} onChange={setTime} excludeBookingId={booking?.id} /></label></div>
         {error ? <p ref={errorRef} className={styles.error} role="alert">{error}</p> : null}
       </fieldset></div>

@@ -18,6 +18,7 @@ import { useDraggableModal } from "../../../../lib/useDraggableModal";
 import AvailableTimeSelect from "./AvailableTimeSelect";
 import PassVisitEditor, { PassVisit } from "./PassVisitEditor";
 import { DatePicker } from "../../../../components/DatePicker";
+import { SelectDropdown } from "../../../../components/SelectDropdown";
 import { ALL_SCHEDULE_SPECIALISTS, calendarBookingVisible, scheduleHref, validScheduleDate } from "../../../../lib/scheduleNavigation";
 import { BookingCapabilities, EMPTY_BOOKING_CAPABILITIES } from "../../../../lib/bookingCapabilities";
 import { BusinessTable, RestaurantReservation, restaurantCalendarSegments } from "../../../../lib/restaurant";
@@ -2459,21 +2460,17 @@ export default function SchedulePage() {
 
         <div className={styles.actions}>
           {capabilities.allows_group_services || capabilities.has_individual_passes ? <Link href={`/partner/dashboard/groups?${new URLSearchParams({ return_to: scheduleHref(formatDateInputValue(selectedDate), scheduleViewSpecialistId) })}`} className={styles.settingsButton}>{capabilities.allows_group_services ? "Группы и абонементы" : "Абонементы"}</Link> : null}
-          <select
-            className={styles.scheduleViewFilter}
-            value={scheduleViewSpecialistId}
-            onChange={(event) =>
-              setScheduleViewSpecialistId(event.target.value)
-            }
-            aria-label="Отображение расписания"
-          >
-            <option value={ALL_SPECIALISTS_VALUE}>{capabilities.is_restaurant ? "Все столики" : "Все специалисты"}</option>
-            {activeSpecialists.map((specialist) => (
-              <option key={specialist.id} value={String(specialist.id)}>
-                {specialist.full_name}
-              </option>
-            ))}
-          </select>
+          <div style={{ minWidth: 210 }}>
+            <SelectDropdown
+              ariaLabel="Отображение расписания"
+              value={scheduleViewSpecialistId}
+              onChange={setScheduleViewSpecialistId}
+              options={[
+                { value: ALL_SPECIALISTS_VALUE, label: capabilities.is_restaurant ? "Все столики" : "Все специалисты" },
+                ...activeSpecialists.map((specialist) => ({ value: String(specialist.id), label: specialist.full_name })),
+              ]}
+            />
+          </div>
           <button
             type="button"
             className={styles.settingsButton}
@@ -2894,28 +2891,28 @@ export default function SchedulePage() {
                     <div
                       className={`${styles.serviceRow} ${bookingLines.length > 1 ? styles.multipleBookingLineRow : ""}`}
                     >
-                      <label className={styles.fieldBlock}>
+                      <div className={styles.fieldBlock}>
                         <span>Услуга{index === 0 ? "" : ` ${index + 1}`}</span>
-                        <select
+                        <SelectDropdown
+                          ariaLabel={`Услуга${index === 0 ? "" : ` ${index + 1}`}`}
                           disabled={isAddingGroupParticipant || editingPass}
                           value={line.serviceId}
-                          onChange={(event) =>
-                            onServiceChange(line.id, event.target.value)
-                          }
-                        >
-                          <option value="">Выберите созданную услугу</option>
-                          {availableServices.map((service) => (
-                            <option key={service.id} value={String(service.id)}>
-                              {service.name}{service.is_pass ? ` · Абонемент, ${service.visit_count} посещений` : ""}
-                            </option>
-                          ))}
-                        </select>
+                          placeholder="Выберите созданную услугу"
+                          onChange={(val) => onServiceChange(line.id, val)}
+                          options={[
+                            { value: "", label: "Выберите созданную услугу" },
+                            ...availableServices.map((service) => ({
+                              value: String(service.id),
+                              label: `${service.name}${service.is_pass ? ` · Абонемент, ${service.visit_count} посещений` : ""}`,
+                            })),
+                          ]}
+                        />
                         {availableServices.length === 0 ? (
                           <span className={styles.helperError}>
                             Нет индивидуальных услуг. <Link href="/partner/dashboard/groups">Группы создаются отдельно</Link>.
                           </span>
                         ) : null}
-                      </label>
+                      </div>
 
                       <label
                         className={`${styles.fieldBlock} ${styles.sumField}`}
@@ -2946,33 +2943,32 @@ export default function SchedulePage() {
                     <div
                       className={`${styles.specialistRow} ${bookingLines.length > 1 ? styles.multipleBookingLineRow : ""}`}
                     >
-                      <label className={styles.fieldBlock}>
+                      <div className={styles.fieldBlock}>
                         <span>Специалист</span>
-                        <select
+                        <SelectDropdown
+                          ariaLabel="Специалист"
                           disabled={isAddingGroupParticipant}
                           value={lineSpecialistId}
-                          onChange={(event) =>
+                          placeholder="Выберите специалиста"
+                          onChange={(val) =>
                             bookingModalMode === "edit"
-                              ? onSpecialistChange(event.target.value)
-                              : onSpecialistChange(event.target.value, line.id)
+                              ? onSpecialistChange(val)
+                              : onSpecialistChange(val, line.id)
                           }
-                        >
-                          <option value="">Выберите специалиста</option>
-                          {lineSpecialists.map((specialist) => (
-                            <option
-                              key={specialist.id}
-                              value={String(specialist.id)}
-                            >
-                              {specialist.full_name}
-                            </option>
-                          ))}
-                        </select>
+                          options={[
+                            { value: "", label: "Выберите специалиста" },
+                            ...lineSpecialists.map((specialist) => ({
+                              value: String(specialist.id),
+                              label: specialist.full_name,
+                            })),
+                          ]}
+                        />
                         {line.serviceId && lineSpecialists.length === 0 ? (
                           <span className={styles.helperError}>
                             Нет специалистов для выбранной услуги
                           </span>
                         ) : null}
-                      </label>
+                      </div>
 
                       <label
                         className={`${styles.fieldBlock} ${styles.durationField}`}
@@ -3427,28 +3423,25 @@ export default function SchedulePage() {
               </button>
             </header>
             <div className={styles.bulkScheduleBody}>
-              <label className={styles.scheduleSpecialistSelect}>
+              <div className={styles.scheduleSpecialistSelect}>
                 <span>
                   {isApplyingScheduleToAll
                     ? "График для всех специалистов"
                     : "Выберите специалиста"}
                 </span>
-                <select
+                <SelectDropdown
+                  ariaLabel="Выберите специалиста для графика"
                   value={scheduleSpecialistId}
-                  onChange={(event) =>
-                    changeScheduleSpecialist(event.target.value)
-                  }
-                >
-                  <option value={ALL_SPECIALISTS_VALUE}>
-                    Все специалисты
-                  </option>
-                  {activeSpecialists.map((specialist) => (
-                    <option key={specialist.id} value={String(specialist.id)}>
-                      {specialist.full_name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  onChange={changeScheduleSpecialist}
+                  options={[
+                    { value: ALL_SPECIALISTS_VALUE, label: "Все специалисты" },
+                    ...activeSpecialists.map((specialist) => ({
+                      value: String(specialist.id),
+                      label: specialist.full_name,
+                    })),
+                  ]}
+                />
+              </div>
               <div className={styles.scheduleEditorLayout}>
                 <section className={styles.scheduleCalendar}>
                   <header className={styles.scheduleCalendarHeader}>
