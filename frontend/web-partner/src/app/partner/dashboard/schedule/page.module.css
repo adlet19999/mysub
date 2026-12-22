@@ -814,20 +814,25 @@
 
 .serviceRow {
   width: 100%;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 110px;
   gap: 10px;
+  align-items: start;
 }
 
 .specialistRow {
   width: 100%;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 110px;
   gap: 10px;
+  align-items: start;
 }
 
 .multipleBookingLineRow {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 110px 36px;
   gap: 10px;
+  align-items: start;
 }
 
 .multipleBookingLineRow .durationField {
@@ -911,8 +916,10 @@
 
 .dateTimeRow {
   width: 100%;
-  display: flex;
-  gap: 16px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
 }
 
 .iconInputWrap {

@@ -2999,30 +2999,26 @@ export default function SchedulePage() {
                         />
                       </div>
 
-                      <label className={styles.fieldBlock}>
+                      <div className={styles.fieldBlock}>
                         <span>Время начала</span>
-                        <div className={styles.iconInputWrap}>
-                          <img src="/schedule.svg" alt="" aria-hidden />
-                          <AvailableTimeSelect
-                            disabled={isAddingGroupParticipant}
-                            date={lineDate}
-                            specialistId={lineSpecialistId}
-                            serviceIds={bookingModalMode === "edit" ? bookingLines.map((item) => item.serviceId).filter(Boolean).join(",") : line.serviceId}
-                            phone={bookingPhone}
-                            partnerEmail={partnerEmail}
-                            excludeBookingId={bookingModalMode === "edit" ? editingBookingId : null}
-                            value={lineStartTime}
-                            onChange={(time) =>
-                              bookingModalMode === "edit"
-                                ? setBookingStartTime(time)
-                                : updateBookingLine(line.id, {
-                                    startTime: time,
-                                  })
-                            }
-                            className={styles.dateTimeInput}
-                          />
-                        </div>
-                      </label>
+                        <AvailableTimeSelect
+                          disabled={isAddingGroupParticipant}
+                          date={lineDate}
+                          specialistId={lineSpecialistId}
+                          serviceIds={bookingModalMode === "edit" ? bookingLines.map((item) => item.serviceId).filter(Boolean).join(",") : line.serviceId}
+                          phone={bookingPhone}
+                          partnerEmail={partnerEmail}
+                          excludeBookingId={bookingModalMode === "edit" ? editingBookingId : null}
+                          value={lineStartTime}
+                          onChange={(time) =>
+                            bookingModalMode === "edit"
+                              ? setBookingStartTime(time)
+                              : updateBookingLine(line.id, {
+                                  startTime: time,
+                                })
+                          }
+                        />
+                      </div>
                     </div>
 
                     {lineDiscount && lineDiscount.discountPercent > 0 ? (
