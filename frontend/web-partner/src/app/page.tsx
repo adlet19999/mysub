@@ -1,6 +1,6 @@
 import Link from "next/link";
 import {
-  ArrowRight, CalendarDays, Car, Check, ChevronDown, Clock3, Coffee, CreditCard, Droplets, Dumbbell,
+  ArrowRight, CalendarDays, Car, Check, ChevronDown, Clock3, Coffee, CreditCard, Crown, Droplets, Dumbbell,
   GraduationCap, HeartPulse, Mail, MapPin, Mountain, Phone, Sparkles, Store, TrendingUp, Users, Utensils,
 } from "lucide-react";
 import type { Metadata } from "next";
@@ -14,7 +14,7 @@ import styles from "./site.module.css";
 export const dynamic = "force-dynamic";
 
 const BACKEND_BASE_URL = process.env.BACKEND_BASE_URL || "http://127.0.0.1:8000";
-const TITLE = "MySub — подписка на услуги и онлайн-запись к партнёрам";
+const TITLE = "MySub — единая подписка на услуги и онлайн-запись к партнёрам";
 const DESCRIPTION =
   "MySub объединяет кафе и рестораны, спорт, салоны красоты, кружки и курсы: клиенты записываются онлайн и получают цены для подписчиков, а партнёры ведут расписание в удобном кабинете.";
 
@@ -30,28 +30,19 @@ export const metadata: Metadata = {
 type Stats = { partners: number; services: number; subscriptions: number; bookings: number };
 type CategoriesPayload = { categories: { id: number; name: string }[] };
 
-const STAT_LABELS: { key: keyof Stats; label: string }[] = [
-  { key: "partners", label: "Партнёры" },
-  { key: "services", label: "Услуги в каталоге" },
-  { key: "subscriptions", label: "Активные подписки" },
-  { key: "bookings", label: "Записи клиентов" },
+const STAT_LABELS: { key: keyof Stats; label: string; hint: string }[] = [
+  { key: "partners", label: "Партнёры", hint: "проверенные компании" },
+  { key: "services", label: "Услуги в каталоге", hint: "доступны для записи" },
+  { key: "subscriptions", label: "Активные подписки", hint: "действуют сейчас" },
+  { key: "bookings", label: "Записи клиентов", hint: "оформлено в сервисе" },
 ];
 
-const HERO_POINTS = ["Онлайн-запись без звонков", "Цены для подписчиков", "Кабинет для бизнеса"];
+const HERO_POINTS = ["Онлайн-запись 24/7", "Цены для подписчиков", "Умный кабинет для бизнеса"];
 
 const HERO_SLOTS = [
   { time: "10:00", title: "Языковой курс", place: "Кружки и курсы", badge: "−20%" },
   { time: "13:30", title: "Бизнес-ланч", place: "Кафе и рестораны", badge: "Столик" },
   { time: "18:00", title: "Тренировка в зале", place: "Спорт", badge: "−15%" },
-];
-
-const FEATURES = [
-  { icon: CalendarDays, title: "Онлайн-запись", text: "Клиенты сами выбирают услугу, специалиста и свободное время — без звонков и переписок." },
-  { icon: CreditCard, title: "Единая подписка", text: "Одна подписка открывает цены для подписчиков у всех партнёров сервиса." },
-  { icon: Clock3, title: "График специалистов", text: "Рабочие дни, перерывы и акции по часам настраиваются в календаре за пару минут." },
-  { icon: Users, title: "Группы и абонементы", text: "Групповые занятия с набором участников и абонементы на несколько посещений." },
-  { icon: Utensils, title: "Бронирование столиков", text: "Для кафе и ресторанов: бронь на дату, время и нужное число гостей." },
-  { icon: TrendingUp, title: "Статистика и команда", text: "Записи, посещения и выручка в одном кабинете. Доступ можно выдать менеджерам." },
 ];
 
 const FAQ = [
@@ -110,40 +101,65 @@ export default async function HomePage() {
       <SiteHeader />
       <main>
         <section className={styles.hero}>
+          <div className={styles.heroGridPattern} aria-hidden />
           <div className={`${styles.container} ${styles.heroGrid}`}>
-            <div>
-              <p className={styles.eyebrowLight}>Сервис подписки и онлайн-записи</p>
-              <h1>Одна подписка — услуги рядом с вами</h1>
+            <div className={styles.heroCopy}>
+              <p className={styles.eyebrowLight}>
+                <Sparkles size={14} aria-hidden /> Клубная подписка и онлайн-запись
+              </p>
+              <h1>
+                Одна подписка —{" "}
+                <span className={styles.goldText}>услуги рядом с вами</span>
+              </h1>
               <p className={styles.heroLead}>
-                Кафе и рестораны, спорт, салоны красоты, кружки и курсы. Записывайтесь онлайн и получайте
-                цены для подписчиков {COMPANY.brand}.
+                Кафе и рестораны, спорт, салоны красоты, кружки и курсы в одном приложении.
+                Записывайтесь за минуту и пользуйтесь специальными ценами {COMPANY.brand}.
               </p>
               <div className={styles.heroActions}>
-                <Link href="/partner/register" className={styles.lightButton}>
+                <Link href="/partner/register" className={styles.goldButton}>
                   Стать партнёром <ArrowRight size={18} aria-hidden />
                 </Link>
                 <Link href="/#how" className={styles.outlineButton}>Как это работает</Link>
               </div>
               <ul className={styles.heroPoints}>
-                {HERO_POINTS.map((point) => <li key={point}><Check size={16} aria-hidden /> {point}</li>)}
+                {HERO_POINTS.map((point) => <li key={point}><Check size={15} aria-hidden /> {point}</li>)}
               </ul>
             </div>
+
             <div className={styles.heroVisual} aria-hidden>
-              <div className={styles.previewCard}>
-                <div className={styles.previewHead}>
-                  <span>Мои записи</span>
-                  <b>Подписка активна</b>
-                </div>
-                {HERO_SLOTS.map((slot) => (
-                  <div key={slot.time} className={styles.previewSlot}>
-                    <time>{slot.time}</time>
-                    <div>
-                      <strong>{slot.title}</strong>
-                      <small>{slot.place}</small>
-                    </div>
-                    <em>{slot.badge}</em>
+              <div className={styles.heroStage}>
+                <div className={styles.passCard}>
+                  <div className={styles.passTop}>
+                    <span className={styles.passBrand}>
+                      <Crown size={18} /> {COMPANY.brand} Pass
+                    </span>
+                    <span className={styles.passStatus}>Active</span>
                   </div>
-                ))}
+                  <div className={styles.passBottom}>
+                    <div>
+                      <small>Клубный доступ</small>
+                      <strong>Все категории города</strong>
+                    </div>
+                    <span className={styles.passChip} />
+                  </div>
+                </div>
+
+                <div className={styles.previewCard}>
+                  <div className={styles.previewHead}>
+                    <span>Ближайшие записи</span>
+                    <b>Сегодня</b>
+                  </div>
+                  {HERO_SLOTS.map((slot) => (
+                    <div key={slot.time} className={styles.previewSlot}>
+                      <time>{slot.time}</time>
+                      <div>
+                        <strong>{slot.title}</strong>
+                        <small>{slot.place}</small>
+                      </div>
+                      <em>{slot.badge}</em>
+                    </div>
+                  ))}
+                </div>
               </div>
             </div>
           </div>
@@ -151,13 +167,16 @@ export default async function HomePage() {
 
         {stats ? (
           <section className={styles.statsSection} aria-label={`${COMPANY.brand} в цифрах`}>
-            <div className={`${styles.container} ${styles.stats}`}>
-              {STAT_LABELS.map((item) => (
-                <div key={item.key} className={styles.statItem}>
-                  <strong>{stats[item.key].toLocaleString("ru-RU")}</strong>
-                  <span>{item.label}</span>
-                </div>
-              ))}
+            <div className={styles.container}>
+              <div className={styles.stats}>
+                {STAT_LABELS.map((item) => (
+                  <div key={item.key} className={styles.statItem}>
+                    <strong>{stats[item.key].toLocaleString("ru-RU")}</strong>
+                    <span>{item.label}</span>
+                    <small>{item.hint}</small>
+                  </div>
+                ))}
+              </div>
             </div>
           </section>
         ) : null}
@@ -166,17 +185,52 @@ export default async function HomePage() {
           <div className={styles.container}>
             <header className={styles.sectionHead}>
               <p className={styles.eyebrow}>Возможности</p>
-              <h2>Всё для записи и работы с клиентами</h2>
-              <p>Один сервис закрывает путь клиента от выбора услуги до визита, а бизнесу даёт понятный кабинет.</p>
+              <h2>Платформа, в которой продумана каждая деталь</h2>
+              <p>Удобный клиентский опыт и полноценный кабинет для управления расписанием, командой и продажами.</p>
             </header>
-            <div className={styles.featureGrid}>
-              {FEATURES.map((feature) => (
-                <article key={feature.title} className={styles.featureCard}>
-                  <span className={styles.featureIcon}><feature.icon size={22} aria-hidden /></span>
-                  <h3>{feature.title}</h3>
-                  <p>{feature.text}</p>
-                </article>
-              ))}
+
+            <div className={styles.bentoGrid}>
+              <article className={`${styles.bentoCard} ${styles.bentoWide} ${styles.bentoDark}`}>
+                <span className={styles.bentoIconDark}><CalendarDays size={22} aria-hidden /></span>
+                <h3>Онлайн-запись без звонков</h3>
+                <p>
+                  Клиенты видят свободные окна специалистов в реальном времени и записываются сами.
+                  Меньше пропущенных обращений — выше загрузка.
+                </p>
+                <div className={styles.miniSlots} aria-hidden>
+                  <span>10:00</span>
+                  <span>11:30</span>
+                  <span className={styles.miniSlotActive}>14:00</span>
+                  <span>16:30</span>
+                  <span>18:00</span>
+                </div>
+              </article>
+
+              <article className={styles.bentoCard}>
+                <span className={styles.featureIcon}><CreditCard size={22} aria-hidden /></span>
+                <h3>Единая подписка</h3>
+                <p>Одна подписка открывает цены для подписчиков у всех партнёров сервиса и стимулирует повторные визиты.</p>
+              </article>
+
+              <article className={styles.bentoCard}>
+                <span className={styles.featureIcon}><Clock3 size={22} aria-hidden /></span>
+                <h3>Гибкий график</h3>
+                <p>Рабочие дни, перерывы, акции по часам и повтор расписания на следующий месяц в один клик.</p>
+              </article>
+
+              <article className={`${styles.bentoCard} ${styles.bentoWide} ${styles.bentoGold}`}>
+                <span className={styles.featureIcon}><Users size={22} aria-hidden /></span>
+                <h3>Группы, абонементы и бронирование столиков</h3>
+                <p>
+                  Платформа подстраивается под формат бизнеса: групповые занятия с набором участников,
+                  абонементы на несколько посещений или бронь столиков в ресторанах.
+                </p>
+                <div className={styles.bentoTags} aria-hidden>
+                  <span><Utensils size={14} /> Столики</span>
+                  <span><Users size={14} /> Группы</span>
+                  <span><TrendingUp size={14} /> Статистика и роли</span>
+                </div>
+              </article>
             </div>
           </div>
         </section>
@@ -197,6 +251,7 @@ export default async function HomePage() {
               <header className={styles.sectionHead}>
                 <p className={styles.eyebrow}>Категории</p>
                 <h2>Услуги на каждый день</h2>
+                <p>Актуальные направления бизнеса, доступные для подключения и записи в {COMPANY.brand}.</p>
               </header>
               <ul className={styles.categoryGrid}>
                 {categories.map((category) => {
@@ -204,7 +259,7 @@ export default async function HomePage() {
                   return (
                     <li key={category.id} className={styles.categoryCard}>
                       <span className={styles.featureIcon}><Icon size={22} aria-hidden /></span>
-                      {category.name}
+                      <span>{category.name}</span>
                     </li>
                   );
                 })}
@@ -233,12 +288,13 @@ export default async function HomePage() {
         <section className={styles.section}>
           <div className={styles.container}>
             <div className={styles.cta}>
-              <div>
-                <h2>Подключите бизнес к {COMPANY.brand}</h2>
+              <div className={styles.ctaCopy}>
+                <p className={styles.eyebrowLight}>Для бизнеса</p>
+                <h2>Подключите компанию к {COMPANY.brand}</h2>
                 <p>Добавьте услуги, настройте график и принимайте записи онлайн уже сегодня.</p>
               </div>
               <div className={styles.heroActions}>
-                <Link href="/partner/register" className={styles.lightButton}>
+                <Link href="/partner/register" className={styles.goldButton}>
                   Стать партнёром <ArrowRight size={18} aria-hidden />
                 </Link>
                 <Link href="/partner" className={styles.outlineButton}>Войти в кабинет</Link>
