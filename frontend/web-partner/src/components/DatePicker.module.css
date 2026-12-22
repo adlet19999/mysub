@@ -57,13 +57,13 @@
 
 .popover {
   position: fixed;
-  z-index: 200;
+  z-index: 9999;
   width: 288px;
   padding: 14px;
   border-radius: 16px;
   border: 1px solid #e2e8e5;
   background: #ffffff;
-  box-shadow: 0 20px 44px rgba(15, 34, 28, 0.18), 0 4px 12px rgba(15, 34, 28, 0.08);
+  box-shadow: 0 20px 44px rgba(15, 34, 28, 0.2), 0 4px 12px rgba(15, 34, 28, 0.08);
 }
 
 .header {
@@ -159,22 +159,39 @@
   margin-top: 10px;
   padding-top: 10px;
   border-top: 1px solid #eef2f0;
+  display: flex;
+  gap: 8px;
 }
 
-.todayBtn {
-  width: 100%;
+.todayBtn,
+.clearBtn {
+  flex: 1 1 0;
   height: 34px;
-  border: 1px solid #165b46;
   border-radius: 9px;
-  background: #eef6f2;
-  color: #0f382b;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.todayBtn {
+  border: 1px solid #165b46;
+  background: #eef6f2;
+  color: #0f382b;
 }
 
 .todayBtn:hover {
   background: #165b46;
   color: #ffffff;
+}
+
+.clearBtn {
+  border: 1px solid #d7e0dc;
+  background: #ffffff;
+  color: #64748b;
+}
+
+.clearBtn:hover {
+  border-color: #94a3b8;
+  color: #1e293b;
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { DatePicker } from "../../../components/DatePicker";
 import { SelectDropdown } from "../../../components/SelectDropdown";
 import styles from "./page.module.css";
 
@@ -311,41 +312,14 @@ export default function PartnerDashboardPage() {
 
       <section className={styles.filtersBox}>
         <div className={styles.filterInputs}>
-          {(["from", "to"] as DateField[]).map((field) => {
-            const value = field === "from" ? dateFrom : dateTo;
-            const inputValue = field === "from" ? dateFromInput : dateToInput;
-            const isOpen = openDateField === field;
-            return <div key={field} className={styles.inputGroup}>
-              <span>{field === "from" ? "Период с" : "Период по"}</span>
-              <div className={styles.dateField}>
-                <input
-                  type="text"
-                  value={inputValue}
-                  placeholder="дд.мм.гггг"
-                  inputMode="numeric"
-                  maxLength={10}
-                  onChange={(event) => field === "from" ? setDateFromInput(event.target.value) : setDateToInput(event.target.value)}
-                  onBlur={() => commitManualDate(field)}
-                />
-                <button type="button" className={styles.calendarButton} onClick={() => openCalendar(field)} aria-label={field === "from" ? "Выбрать начальную дату" : "Выбрать конечную дату"} aria-expanded={isOpen}>
-                  <img src="/calendar.svg" alt="" aria-hidden="true" />
-                </button>
-              </div>
-              {isOpen && <div className={styles.calendarPopover} role="dialog" aria-label={field === "from" ? "Выбор начальной даты" : "Выбор конечной даты"}>
-                <header className={styles.calendarHeader}>
-                  <button type="button" onClick={() => setCalendarMonth((month) => new Date(month.getFullYear(), month.getMonth() - 1, 1))} aria-label="Предыдущий месяц">‹</button>
-                  <strong>{`${RUS_MONTHS[calendarMonth.getMonth()]} ${calendarMonth.getFullYear()}`}</strong>
-                  <button type="button" onClick={() => setCalendarMonth((month) => new Date(month.getFullYear(), month.getMonth() + 1, 1))} aria-label="Следующий месяц">›</button>
-                </header>
-                <div className={styles.calendarWeekdays}>{["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].map((day) => <span key={day}>{day}</span>)}</div>
-                <div className={styles.calendarDays}>{calendarDays.map((date) => {
-                  const dateValue = toDateValue(date);
-                  const isCurrentMonth = date.getMonth() === calendarMonth.getMonth();
-                  return <button key={dateValue} type="button" className={`${styles.calendarDay} ${isCurrentMonth ? "" : styles.calendarDayMuted} ${dateValue === value ? styles.calendarDaySelected : ""}`} onClick={() => selectCalendarDate(date)}>{date.getDate()}</button>;
-                })}</div>
-              </div>}
-            </div>;
-          })}
+          <div className={styles.inputGroup}>
+            <span>Период с</span>
+            <DatePicker ariaLabel="Период с" allowClear value={dateFrom} onChange={setDateFrom} />
+          </div>
+          <div className={styles.inputGroup}>
+            <span>Период по</span>
+            <DatePicker ariaLabel="Период по" allowClear value={dateTo} onChange={setDateTo} />
+          </div>
         </div>
         <label className={styles.inputGroup}>Клиент
           <input type="search" placeholder="Имя или телефон клиента" value={clientQuery} onChange={(event) => setClientQuery(event.target.value)} />

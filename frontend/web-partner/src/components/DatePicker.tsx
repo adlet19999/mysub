@@ -2,6 +2,7 @@
 
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import styles from "./DatePicker.module.css";
 
 const RUS_MONTHS = [
@@ -37,6 +38,7 @@ type DatePickerProps = {
   placeholder?: string;
   ariaLabel?: string;
   disabled?: boolean;
+  allowClear?: boolean;
   className?: string;
 };
 
@@ -48,6 +50,7 @@ export function DatePicker({
   placeholder = "дд.мм.гггг",
   ariaLabel = "Выбор даты",
   disabled = false,
+  allowClear = false,
   className = "",
 }: DatePickerProps) {
   const [open, setOpen] = useState(false);
@@ -139,77 +142,92 @@ export function DatePicker({
         <CalendarDays size={16} className={styles.icon} aria-hidden />
       </button>
 
-      {open && coords ? (
-        <div
-          ref={popoverRef}
-          className={styles.popover}
-          style={{ top: coords.top, left: coords.left }}
-          role="dialog"
-          aria-label={ariaLabel}
-        >
-          <header className={styles.header}>
-            <button
-              type="button"
-              className={styles.navBtn}
-              aria-label="Предыдущий месяц"
-              onClick={() => setViewMonth((m) => new Date(m.getFullYear(), m.getMonth() - 1, 1))}
+      {open && coords && typeof document !== "undefined"
+        ? createPortal(
+            <div
+              ref={popoverRef}
+              className={styles.popover}
+              style={{ top: coords.top, left: coords.left }}
+              role="dialog"
+              aria-label={ariaLabel}
+              onMouseDown={(event) => event.stopPropagation()}
             >
-              <ChevronLeft size={16} aria-hidden />
-            </button>
-            <strong>{`${RUS_MONTHS[viewMonth.getMonth()]} ${viewMonth.getFullYear()}`}</strong>
-            <button
-              type="button"
-              className={styles.navBtn}
-              aria-label="Следующий месяц"
-              onClick={() => setViewMonth((m) => new Date(m.getFullYear(), m.getMonth() + 1, 1))}
-            >
-              <ChevronRight size={16} aria-hidden />
-            </button>
-          </header>
-
-          <div className={styles.weekdays}>
-            {WEEKDAYS.map((day) => <span key={day}>{day}</span>)}
-          </div>
-
-          <div className={styles.days}>
-            {calendarDays.map((date) => {
-              const iso = toIsoDate(date);
-              const isCurrentMonth = date.getMonth() === viewMonth.getMonth();
-              const isSelected = iso === value;
-              const isToday = iso === todayIso;
-              const isDisabled = Boolean((min && iso < min) || (max && iso > max));
-              return (
+              <header className={styles.header}>
                 <button
-                  key={iso}
                   type="button"
-                  disabled={isDisabled}
-                  className={[
-                    styles.day,
-                    !isCurrentMonth ? styles.dayMuted : "",
-                    isToday ? styles.dayToday : "",
-                    isSelected ? styles.daySelected : "",
-                  ].filter(Boolean).join(" ")}
-                  onClick={() => selectDate(iso)}
+                  className={styles.navBtn}
+                  aria-label="Предыдущий месяц"
+                  onClick={() => setViewMonth((m) => new Date(m.getFullYear(), m.getMonth() - 1, 1))}
                 >
-                  {date.getDate()}
+                  <ChevronLeft size={16} aria-hidden />
                 </button>
-              );
-            })}
-          </div>
+                <strong>{`${RUS_MONTHS[viewMonth.getMonth()]} ${viewMonth.getFullYear()}`}</strong>
+                <button
+                  type="button"
+                  className={styles.navBtn}
+                  aria-label="Следующий месяц"
+                  onClick={() => setViewMonth((m) => new Date(m.getFullYear(), m.getMonth() + 1, 1))}
+                >
+                  <ChevronRight size={16} aria-hidden />
+                </button>
+              </header>
 
-          {todayAllowed ? (
-            <footer className={styles.footer}>
-              <button
-                type="button"
-                className={styles.todayBtn}
-                onClick={() => selectDate(todayIso)}
-              >
-                Сегодня
-              </button>
-            </footer>
-          ) : null}
-        </div>
-      ) : null}
+              <div className={styles.weekdays}>
+                {WEEKDAYS.map((day) => <span key={day}>{day}</span>)}
+              </div>
+
+              <div className={styles.days}>
+                {calendarDays.map((date) => {
+                  const iso = toIsoDate(date);
+                  const isCurrentMonth = date.getMonth() === viewMonth.getMonth();
+                  const isSelected = iso === value;
+                  const isToday = iso === todayIso;
+                  const isDisabled = Boolean((min && iso < min) || (max && iso > max));
+                  return (
+                    <button
+                      key={iso}
+                      type="button"
+                      disabled={isDisabled}
+                      className={[
+                        styles.day,
+                        !isCurrentMonth ? styles.dayMuted : "",
+                        isToday ? styles.dayToday : "",
+                        isSelected ? styles.daySelected : "",
+                      ].filter(Boolean).join(" ")}
+                      onClick={() => selectDate(iso)}
+                    >
+                      {date.getDate()}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {todayAllowed || (allowClear && value) ? (
+                <footer className={styles.footer}>
+                  {todayAllowed ? (
+                    <button
+                      type="button"
+                      className={styles.todayBtn}
+                      onClick={() => selectDate(todayIso)}
+                    >
+                      Сегодня
+                    </button>
+                  ) : null}
+                  {allowClear && value ? (
+                    <button
+                      type="button"
+                      className={styles.clearBtn}
+                      onClick={() => selectDate("")}
+                    >
+                      Очистить
+                    </button>
+                  ) : null}
+                </footer>
+              ) : null}
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }
