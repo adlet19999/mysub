@@ -17,6 +17,7 @@ import { formatRuPhone } from "../../../../lib/phone";
 import { useDraggableModal } from "../../../../lib/useDraggableModal";
 import AvailableTimeSelect from "./AvailableTimeSelect";
 import PassVisitEditor, { PassVisit } from "./PassVisitEditor";
+import { DatePicker } from "../../../../components/DatePicker";
 import { ALL_SCHEDULE_SPECIALISTS, calendarBookingVisible, scheduleHref, validScheduleDate } from "../../../../lib/scheduleNavigation";
 import { BookingCapabilities, EMPTY_BOOKING_CAPABILITIES } from "../../../../lib/bookingCapabilities";
 import { BusinessTable, RestaurantReservation, restaurantCalendarSegments } from "../../../../lib/restaurant";
@@ -2988,25 +2989,19 @@ export default function SchedulePage() {
                     </div>
 
                     <div className={styles.dateTimeRow}>
-                      <label className={styles.fieldBlock}>
+                      <div className={styles.fieldBlock}>
                         <span>Дата</span>
-                        <div className={styles.iconInputWrap}>
-                          <img src="/calendar.svg" alt="" aria-hidden />
-                          <input
-                            disabled={isAddingGroupParticipant}
-                            type="date"
-                            value={lineDate}
-                            onChange={(event) =>
-                              bookingModalMode === "edit"
-                                ? setBookingDate(event.target.value)
-                                : updateBookingLine(line.id, {
-                                    date: event.target.value,
-                                  })
-                            }
-                            className={styles.dateTimeInput}
-                          />
-                        </div>
-                      </label>
+                        <DatePicker
+                          ariaLabel="Дата записи"
+                          disabled={isAddingGroupParticipant}
+                          value={lineDate}
+                          onChange={(nextDate) =>
+                            bookingModalMode === "edit"
+                              ? setBookingDate(nextDate)
+                              : updateBookingLine(line.id, { date: nextDate })
+                          }
+                        />
+                      </div>
 
                       <label className={styles.fieldBlock}>
                         <span>Время начала</span>

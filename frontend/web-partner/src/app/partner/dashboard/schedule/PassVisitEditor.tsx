@@ -3,6 +3,7 @@
 import { Dispatch, SetStateAction, useEffect, useState } from "react";
 import { applyDefaultVisitTime, changeVisitTime, RecurringVisit } from "../../../../lib/recurringVisits";
 import AvailableTimeSelect from "./AvailableTimeSelect";
+import { DatePicker } from "../../../../components/DatePicker";
 import styles from "./page.module.css";
 
 export type PassVisit = RecurringVisit;
@@ -69,7 +70,7 @@ export default function PassVisitEditor(props: Props) {
     {error ? <p role="alert">{error}</p> : null}
     {props.visits.map((visit, index) => <div className={styles.passVisitRow} key={index}>
       <span>#{index + 1}</span>
-      <input aria-label={`Дата посещения ${index + 1}`} type="date" required value={visit.date} onChange={(event) => update(index, { date: event.target.value })} />
+      <DatePicker ariaLabel={`Дата посещения ${index + 1}`} value={visit.date} onChange={(nextDate) => update(index, { date: nextDate })} />
       <AvailableTimeSelect preserveUnavailableValue reserveGroup={isGroup} date={visit.date} value={visit.time} onChange={(time) => update(index, { time })} specialistId={props.specialistId} serviceIds={props.serviceId} phone={props.phone} partnerEmail={props.partnerEmail} />
     </div>)}
     <p>{isGroup ? "Группа создаётся без участников. Время занятий будет занято специалистом; клиентов можно добавить позже." : "Все посещения сохраняются вместе. Конфликт хотя бы одной даты отменяет создание всего абонемента. Неявка не удаляет посещение; его можно перенести."}</p>

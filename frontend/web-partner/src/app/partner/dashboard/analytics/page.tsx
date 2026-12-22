@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft, ArrowRight, Download, Plus, RotateCcw, SlidersHorizontal, Trash2, X,
 } from "lucide-react";
+import { DatePicker } from "../../../../components/DatePicker";
 import { SelectDropdown } from "../../../../components/SelectDropdown";
 import { AnalyticsChart, type ChartPoint, type ChartType } from "./Charts";
 import styles from "./page.module.css";
@@ -462,14 +463,14 @@ export default function PartnerAnalyticsPage() {
         </div>
 
         <div className={styles.filterGrid}>
-          <label>
+          <div className={styles.filterField}>
             <span>С даты</span>
-            <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
-          </label>
-          <label>
+            <DatePicker ariaLabel="С даты" value={dateFrom} onChange={setDateFrom} />
+          </div>
+          <div className={styles.filterField}>
             <span>По дату</span>
-            <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
-          </label>
+            <DatePicker ariaLabel="По дату" value={dateTo} onChange={setDateTo} />
+          </div>
           <div className={styles.filterField}>
             <span>Группировка</span>
             <SelectDropdown
