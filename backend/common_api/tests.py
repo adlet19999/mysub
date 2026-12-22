@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from django.contrib.auth.models import User
@@ -7,10 +7,41 @@ from rest_framework.test import APIClient
 
 from django.test import TestCase
 
-from partner_api.models import Booking, Manager
+from partner_api.models import Booking, Category, Manager, Service, ServiceKind
 from mobile_api.models import CustomerProfile, CustomerSubscription
 
 from .models import BusinessCategory, PartnerProfile, SubscriptionPlan
+
+
+class PublicStatsTests(TestCase):
+	def test_public_stats_count_only_active_partners_and_subscriptions(self):
+		category = Category.objects.create(tenant_slug="public", name="Статистика")
+		kind = ServiceKind.objects.create(tenant_slug="public", category=category, name="Направление")
+		for index, is_active in enumerate((True, False)):
+			user = User.objects.create_user(username=f"stats-partner-{index}@example.com", is_active=is_active)
+			partner = PartnerProfile.objects.create(user=user, phone=f"+7700111220{index}", user_type="partner")
+			Service.objects.create(tenant_slug="public", partner_profile=partner, name="Услуга", category=category, kind=kind)
+			Service.objects.create(tenant_slug="public", partner_profile=partner, name="Архив", category=category, kind=kind, is_active=False)
+			Booking.objects.create(
+				tenant_slug="public", partner_profile=partner, service_name="Услуга",
+				starts_at=timezone.now(), client_name="Клиент", client_phone="+77005556600",
+			)
+		PartnerProfile.objects.create(
+			user=User.objects.create_user(username="stats-manager@example.com"), phone="+77001112209", user_type="manager",
+		)
+		today = timezone.localdate()
+		for index, (status, expires_at) in enumerate((
+			("active", None), ("active", today), ("active", today - timedelta(days=1)), ("paused", None),
+		)):
+			customer = CustomerProfile.objects.create(
+				user=User.objects.create_user(username=f"stats-customer-{index}"), phone=f"+7700555661{index}",
+			)
+			CustomerSubscription.objects.create(customer=customer, status=status, expires_at=expires_at)
+
+		response = APIClient().get("/api/v1/common/public-stats/")
+
+		self.assertEqual(response.status_code, 200)
+		self.assertEqual(response.data, {"partners": 1, "services": 1, "subscriptions": 2, "bookings": 1})
 
 
 class ArchivedManagerLoginTests(TestCase):

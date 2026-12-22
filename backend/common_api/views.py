@@ -97,6 +97,25 @@ class BusinessCategoryListView(APIView):
 		return Response({"categories": [serialize_business_category(category) for category in BusinessCategory.objects.filter(is_archived=False)]})
 
 
+class PublicStatsView(APIView):
+	"""Обезличенные счётчики для публичной главной страницы сайта."""
+
+	def get(self, request):
+		from mobile_api.models import CustomerSubscription
+		from partner_api.models import Booking, Service
+
+		partners = PartnerProfile.objects.filter(user_type="partner", user__is_active=True)
+		subscriptions = CustomerSubscription.objects.filter(
+			customer__user__is_active=True, status=CustomerSubscription.Status.ACTIVE,
+		).filter(Q(expires_at__isnull=True) | Q(expires_at__gte=timezone.localdate()))
+		return Response({
+			"partners": partners.count(),
+			"services": Service.objects.filter(is_active=True, partner_profile__in=partners).count(),
+			"subscriptions": subscriptions.count(),
+			"bookings": Booking.objects.filter(partner_profile__in=partners).count(),
+		})
+
+
 class AuthRegisterView(APIView):
 	def post(self, request):
 		full_name = (request.data.get("full_name") or "").strip()
