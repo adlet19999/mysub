@@ -23,7 +23,7 @@ export function SiteHeader() {
     <header className={styles.header}>
       <div className={`${styles.container} ${styles.headerRow}`}>
         <Link href="/" className={styles.logoLink} aria-label={`${COMPANY.brand} — на главную`} onClick={closeMenu}>
-          <img src="/logo.svg" alt={COMPANY.brand} width={99} height={35} />
+          <img src="/logo.svg" alt={COMPANY.brand} width={124} height={44} />
         </Link>
         <nav id="site-nav" className={`${styles.nav} ${isMenuOpen ? styles.navOpen : ""}`} aria-label="Разделы сайта">
           {NAV_LINKS.map((link) => (

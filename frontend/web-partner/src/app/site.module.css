@@ -14,6 +14,10 @@
   flex-direction: column;
   background: #fff;
   color: var(--ink);
+  font-family: var(--font-site), "Manrope", system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
 }
 
 .site main {
@@ -32,9 +36,9 @@
 
 .container {
   width: 100%;
-  max-width: 1180px;
+  max-width: 1240px;
   margin: 0 auto;
-  padding: 0 24px;
+  padding: 0 28px;
 }
 
 /* Шапка */
@@ -43,42 +47,50 @@
   position: sticky;
   top: 0;
   z-index: 20;
-  background: rgba(255, 255, 255, 0.84);
-  backdrop-filter: saturate(180%) blur(18px);
-  border-bottom: 1px solid rgba(15, 23, 34, 0.06);
+  background: #fff;
+  border-bottom: 1px solid #e6ece9;
+  box-shadow: 0 4px 20px rgba(6, 27, 21, 0.04);
 }
 
 .headerRow {
-  height: 76px;
+  height: 88px;
   display: flex;
   align-items: center;
-  gap: 28px;
+  gap: 32px;
 }
 
 .logoLink {
   display: inline-flex;
+  align-items: center;
   flex: 0 0 auto;
+}
+
+.logoLink img {
+  display: block;
+  width: 124px;
+  height: 44px;
 }
 
 .nav {
   display: flex;
-  gap: 4px;
+  align-items: center;
+  gap: 6px;
   margin: 0 auto;
 }
 
 .nav a {
-  padding: 8px 14px;
+  padding: 10px 16px;
   border-radius: 999px;
-  font-size: 14.5px;
-  font-weight: 500;
-  color: var(--muted);
+  font-size: 15.5px;
+  font-weight: 600;
+  color: #1f2937;
   text-decoration: none;
   transition: background 0.18s, color 0.18s;
 }
 
 .nav a:hover {
   background: var(--tint);
-  color: var(--ink);
+  color: var(--green);
 }
 
 .navLogin {
@@ -88,13 +100,13 @@
 .headerActions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
 }
 
 .burger {
   display: none;
-  width: 44px;
-  height: 44px;
+  width: 46px;
+  height: 46px;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: #fff;
@@ -114,11 +126,11 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  height: 46px;
-  padding: 0 22px;
+  height: 48px;
+  padding: 0 24px;
   border-radius: 999px;
-  font-weight: 600;
-  font-size: 15px;
+  font-weight: 700;
+  font-size: 15.5px;
   text-decoration: none;
   white-space: nowrap;
   transition: transform 0.18s ease, box-shadow 0.18s ease, background 0.18s ease, border-color 0.18s ease;
@@ -484,7 +496,7 @@
 
 .plansSection {
   padding: 96px 0;
-  scroll-margin-top: 76px;
+  scroll-margin-top: 88px;
   background:
     radial-gradient(640px 380px at 14% 12%, rgba(201, 174, 114, 0.16), transparent 65%),
     radial-gradient(680px 420px at 88% 88%, rgba(22, 91, 70, 0.45), transparent 65%),
@@ -734,7 +746,7 @@
 
 .section {
   padding: 96px 0;
-  scroll-margin-top: 76px;
+  scroll-margin-top: 88px;
 }
 
 .sectionTinted {
@@ -1257,7 +1269,7 @@
   .nav {
     display: none;
     position: absolute;
-    top: 76px;
+    top: 88px;
     left: 0;
     right: 0;
     flex-direction: column;
@@ -1342,6 +1354,20 @@
 }
 
 @media (max-width: 640px) {
+  .headerRow {
+    height: 72px;
+    gap: 16px;
+  }
+
+  .nav {
+    top: 72px;
+  }
+
+  .logoLink img {
+    width: 108px;
+    height: 38px;
+  }
+
   .headerActions .primaryButton {
     height: 40px;
     padding: 0 14px;
