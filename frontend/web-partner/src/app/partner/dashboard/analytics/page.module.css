@@ -1,0 +1,619 @@
+.page {
+  display: grid;
+  gap: 20px;
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.title {
+  margin: 0;
+  font-size: var(--dashboard-title-size, 28px);
+  line-height: 1.15;
+  color: #121a27;
+}
+
+.subtitle {
+  margin: 4px 0 0;
+  font-size: 14px;
+  color: #64748b;
+}
+
+.headerActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.primaryBtn,
+.secondaryBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background 0.15s, border-color 0.15s, opacity 0.15s;
+}
+
+.primaryBtn {
+  background: #165b46;
+  color: #fff;
+}
+
+.primaryBtn:hover:not(:disabled) {
+  background: #0f382b;
+}
+
+.secondaryBtn {
+  background: #fff;
+  color: #1e293b;
+  border-color: #dbe3df;
+}
+
+.secondaryBtn:hover:not(:disabled) {
+  border-color: #165b46;
+  color: #165b46;
+}
+
+.primaryBtn:disabled,
+.secondaryBtn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.toolbar {
+  background: #fff;
+  border: 1px solid #e6ece9;
+  border-radius: 16px;
+  padding: 18px;
+  display: grid;
+  gap: 14px;
+}
+
+.presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.presets button {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid #dbe3df;
+  background: #f8faf9;
+  color: #1e293b;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.presets button:hover {
+  border-color: #165b46;
+  color: #165b46;
+  background: #eef6f2;
+}
+
+.filterGrid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.filterGrid label {
+  display: grid;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.filterGrid input,
+.filterGrid select {
+  height: 38px;
+  padding: 0 10px;
+  border: 1px solid #dbe3df;
+  border-radius: 10px;
+  background: #fff;
+  color: #121a27;
+  font-size: 13.5px;
+}
+
+.toolbarBottom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 1px solid #f0f4f2;
+}
+
+.toggleKpi {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: #334155;
+  cursor: pointer;
+}
+
+.resetBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  color: #64748b;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.resetBtn:hover {
+  color: #165b46;
+}
+
+.errorBanner {
+  margin: 0;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: #fff1f2;
+  color: #b42318;
+  font-size: 14px;
+}
+
+.kpiGrid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.kpiCard {
+  background: #fff;
+  border: 1px solid #e6ece9;
+  border-radius: 16px;
+  padding: 16px 18px;
+  display: grid;
+  gap: 4px;
+}
+
+.kpiHighlight {
+  background: linear-gradient(135deg, #165b46 0%, #0b2a22 100%);
+  border-color: transparent;
+  color: #fff;
+}
+
+.kpiCard span {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.kpiHighlight span {
+  color: #e6d5ad;
+}
+
+.kpiCard strong {
+  font-size: 22px;
+  line-height: 1.15;
+  color: #121a27;
+}
+
+.kpiHighlight strong {
+  color: #fff;
+}
+
+.kpiCard small {
+  font-size: 12px;
+  color: #64748b;
+}
+
+.kpiHighlight small {
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.loadingCard,
+.emptyDashboard {
+  background: #fff;
+  border: 1px solid #e6ece9;
+  border-radius: 16px;
+  padding: 40px 24px;
+  text-align: center;
+  color: #64748b;
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+}
+
+.chartsGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.chartCard {
+  background: #fff;
+  border: 1px solid #e6ece9;
+  border-radius: 18px;
+  padding: 18px 20px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.chartCardWide {
+  grid-column: span 2;
+}
+
+.chartHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.chartTitleWrap h3 {
+  margin: 0;
+  font-size: 16px;
+  color: #121a27;
+}
+
+.chartSub {
+  font-size: 12px;
+  color: #64748b;
+}
+
+.chartControls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.chartControls select {
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid #dbe3df;
+  background: #f8faf9;
+  color: #1e293b;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.iconBtn {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  background: #fff;
+  color: #475569;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.iconBtn:hover:not(:disabled) {
+  border-color: #165b46;
+  color: #165b46;
+}
+
+.iconBtn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.iconBtnDanger:hover:not(:disabled) {
+  border-color: #dc2626;
+  color: #dc2626;
+}
+
+.emptyChart {
+  height: 220px;
+  display: grid;
+  place-items: center;
+  color: #94a3b8;
+  font-size: 14px;
+}
+
+/* Cartesian SVG charts */
+
+.cartesianWrap {
+  position: relative;
+  width: 100%;
+}
+
+.cartesianSvg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.axisText {
+  fill: #64748b;
+  font-size: 11px;
+}
+
+.barRect {
+  cursor: pointer;
+  transition: fill 0.15s;
+}
+
+.chartTooltip {
+  position: absolute;
+  top: 4px;
+  right: 12px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: #0f382b;
+  color: #fff;
+  font-size: 12.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+  box-shadow: 0 8px 20px rgba(15, 56, 43, 0.25);
+}
+
+/* Horizontal bars */
+
+.horizontalList {
+  display: grid;
+  gap: 12px;
+}
+
+.horizontalRow {
+  display: grid;
+  gap: 5px;
+}
+
+.horizontalMeta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13.5px;
+}
+
+.horizontalLabel {
+  color: #1e293b;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.horizontalValue {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.horizontalValue small {
+  color: #64748b;
+  font-size: 12px;
+}
+
+.horizontalTrack {
+  height: 10px;
+  border-radius: 999px;
+  background: #eef2f0;
+  overflow: hidden;
+}
+
+.horizontalFill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+
+/* Pie chart */
+
+.pieWrap {
+  display: grid;
+  grid-template-columns: 180px 1fr;
+  align-items: center;
+  gap: 20px;
+}
+
+.pieSvgBox {
+  position: relative;
+  width: 180px;
+  height: 180px;
+  margin: 0 auto;
+}
+
+.pieSvg {
+  width: 100%;
+  height: 100%;
+}
+
+.pieSlice {
+  cursor: pointer;
+  transition: stroke-width 0.15s;
+}
+
+.pieCenter {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  text-align: center;
+}
+
+.pieCenter strong {
+  font-size: 20px;
+  line-height: 1.1;
+  color: #121a27;
+}
+
+.pieCenter span {
+  font-size: 11.5px;
+  color: #64748b;
+}
+
+.pieLegend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.pieLegend li {
+  display: grid;
+  grid-template-columns: 10px 1fr auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.pieLegendActive {
+  background: #f1f5f3;
+}
+
+.legendDot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.legendName {
+  color: #1e293b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.legendVal {
+  font-weight: 600;
+  color: #121a27;
+}
+
+.legendPct {
+  color: #64748b;
+  min-width: 32px;
+  text-align: right;
+}
+
+/* Modal */
+
+.modalOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(15, 23, 42, 0.48);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+
+.modal {
+  width: 100%;
+  max-width: 460px;
+  background: #fff;
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.25);
+}
+
+.modalHeader,
+.modalFooter {
+  padding: 16px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid #eef2f0;
+}
+
+.modalFooter {
+  border-bottom: 0;
+  border-top: 1px solid #eef2f0;
+  justify-content: flex-end;
+}
+
+.modalHeader h3 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.modalBody {
+  padding: 18px 20px;
+  display: grid;
+  gap: 14px;
+}
+
+.modalBody label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #475569;
+}
+
+.modalBody input[type="text"],
+.modalBody input:not([type]),
+.modalBody select {
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid #dbe3df;
+  border-radius: 10px;
+  font-size: 14px;
+  color: #121a27;
+}
+
+/* Responsive */
+
+@media (max-width: 1280px) {
+  .kpiGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .filterGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 960px) {
+  .chartsGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .chartCardWide {
+    grid-column: span 1;
+  }
+}
+
+@media (max-width: 640px) {
+  .kpiGrid,
+  .filterGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .pieWrap {
+    grid-template-columns: 1fr;
+  }
+}

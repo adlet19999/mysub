@@ -1,4 +1,5 @@
 from django.urls import path
+from .analytics_views import PartnerAnalyticsExportView, PartnerAnalyticsView
 from .group_views import GroupDetailView, GroupEnrollView, GroupListCreateView, GroupParticipantView, GroupSessionDetailView, GroupSessionListView
 from .restaurant_views import BookingCapabilitiesView, RestaurantBookingActionView, TableDetailView, TableListCreateView
 
@@ -27,6 +28,8 @@ from .views import (
 )
 
 urlpatterns = [
+    path("analytics/", PartnerAnalyticsView.as_view(), name="partner-analytics"),
+    path("analytics/export/", PartnerAnalyticsExportView.as_view(), name="partner-analytics-export"),
     path("booking-capabilities/", BookingCapabilitiesView.as_view(), name="partner-booking-capabilities"),
     path("tables/", TableListCreateView.as_view(), name="partner-tables"),
     path("tables/<int:table_id>/", TableDetailView.as_view(), name="partner-table-detail"),

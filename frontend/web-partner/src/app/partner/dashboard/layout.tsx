@@ -44,6 +44,12 @@ const topMenu: MenuItem[] = [
     match: (pathname) => pathname === "/partner/dashboard",
   },
   {
+    label: "Аналитика",
+    icon: iconStatistics,
+    href: "/partner/dashboard/analytics",
+    match: (pathname) => pathname.startsWith("/partner/dashboard/analytics"),
+  },
+  {
     label: "Мой бизнес",
     icon: iconMyBusiness,
     href: "/partner/dashboard/business",
@@ -180,6 +186,8 @@ export default function DashboardLayout({ children }: LayoutProps) {
     }
     const isBlocked =
       pathname === "/partner/dashboard" ||
+      pathname === "/partner/dashboard/analytics" ||
+      pathname.startsWith("/partner/dashboard/analytics/") ||
       pathname === "/partner/dashboard/business" ||
       pathname.startsWith("/partner/dashboard/business/") ||
       pathname === "/partner/dashboard/managers" ||
@@ -195,7 +203,7 @@ export default function DashboardLayout({ children }: LayoutProps) {
       return [];
     }
 
-    const blockedLabels = new Set(role === "manager" ? ["Статистика", "Мой бизнес", "Менеджеры"] : []);
+    const blockedLabels = new Set(role === "manager" ? ["Статистика", "Аналитика", "Мой бизнес", "Менеджеры"] : []);
     return topMenu.filter((item) => !blockedLabels.has(item.label) && (item.href !== "/partner/dashboard/groups" || capabilities && !capabilities.is_restaurant)).map((item) => {
       if (item.href === "/partner/dashboard/groups" && !capabilities?.allows_group_services) return { ...item, label: "Абонементы" };
       if (item.href === "/partner/dashboard/specialists" && capabilities?.is_restaurant) return { ...item, label: "Столики", href: "/partner/dashboard/tables" };
