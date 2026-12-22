@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft, ArrowRight, Download, Plus, RotateCcw, SlidersHorizontal, Trash2, X,
 } from "lucide-react";
+import { SelectDropdown } from "../../../../components/SelectDropdown";
 import { AnalyticsChart, type ChartPoint, type ChartType } from "./Charts";
 import styles from "./page.module.css";
 
@@ -469,38 +470,58 @@ export default function PartnerAnalyticsPage() {
             <span>По дату</span>
             <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
           </label>
-          <label>
+          <div className={styles.filterField}>
             <span>Группировка</span>
-            <select value={groupBy} onChange={(e) => setGroupBy(e.target.value as GroupBy)}>
-              <option value="day">По дням</option>
-              <option value="week">По неделям</option>
-              <option value="month">По месяцам</option>
-            </select>
-          </label>
-          <label>
+            <SelectDropdown
+              ariaLabel="Группировка"
+              value={groupBy}
+              onChange={(val) => setGroupBy(val as GroupBy)}
+              options={[
+                { value: "day", label: "По дням" },
+                { value: "week", label: "По неделям" },
+                { value: "month", label: "По месяцам" },
+              ]}
+            />
+          </div>
+          <div className={styles.filterField}>
             <span>Специалист</span>
-            <select value={specialist} onChange={(e) => setSpecialist(e.target.value)}>
-              <option value="">Все специалисты</option>
-              {(data?.filters.specialists ?? []).map((item) => <option key={item} value={item}>{item}</option>)}
-            </select>
-          </label>
-          <label>
+            <SelectDropdown
+              ariaLabel="Специалист"
+              value={specialist}
+              onChange={setSpecialist}
+              options={[
+                { value: "", label: "Все специалисты" },
+                ...(data?.filters.specialists ?? []).map((item) => ({ value: item, label: item })),
+              ]}
+            />
+          </div>
+          <div className={styles.filterField}>
             <span>Услуга</span>
-            <select value={service} onChange={(e) => setService(e.target.value)}>
-              <option value="">Все услуги</option>
-              {(data?.filters.services ?? []).map((item) => <option key={item} value={item}>{item}</option>)}
-            </select>
-          </label>
-          <label>
+            <SelectDropdown
+              ariaLabel="Услуга"
+              value={service}
+              onChange={setService}
+              options={[
+                { value: "", label: "Все услуги" },
+                ...(data?.filters.services ?? []).map((item) => ({ value: item, label: item })),
+              ]}
+            />
+          </div>
+          <div className={styles.filterField}>
             <span>Статус</span>
-            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-              <option value="all">Все статусы</option>
-              <option value="completed">Завершённые</option>
-              <option value="booked">Запланированные</option>
-              <option value="cancelled">Отменённые</option>
-              <option value="no_show">Неявки</option>
-            </select>
-          </label>
+            <SelectDropdown
+              ariaLabel="Статус"
+              value={statusFilter}
+              onChange={setStatusFilter}
+              options={[
+                { value: "all", label: "Все статусы" },
+                { value: "completed", label: "Завершённые" },
+                { value: "booked", label: "Запланированные" },
+                { value: "cancelled", label: "Отменённые" },
+                { value: "no_show", label: "Неявки" },
+              ]}
+            />
+          </div>
         </div>
 
         {widgets.length > 0 ? (
@@ -607,22 +628,26 @@ export default function PartnerAnalyticsPage() {
 
                       <div className={styles.chartControls}>
                         {allowedMetrics.length > 1 ? (
-                          <select
-                            aria-label="Метрика графика"
-                            value={widget.metric}
-                            onChange={(e) => updateChartWidget(widget.id, { metric: e.target.value as MetricKey })}
-                          >
-                            {allowedMetrics.map((m) => <option key={m} value={m}>{METRIC_LABELS[m]}</option>)}
-                          </select>
+                          <div className={styles.controlSelectWrap}>
+                            <SelectDropdown
+                              size="sm"
+                              ariaLabel="Метрика графика"
+                              value={widget.metric}
+                              onChange={(val) => updateChartWidget(widget.id, { metric: val as MetricKey })}
+                              options={allowedMetrics.map((m) => ({ value: m, label: METRIC_LABELS[m] }))}
+                            />
+                          </div>
                         ) : null}
 
-                        <select
-                          aria-label="Тип графика"
-                          value={widget.chartType}
-                          onChange={(e) => updateChartWidget(widget.id, { chartType: e.target.value as ChartType })}
-                        >
-                          {CHART_TYPE_OPTIONS.map((opt) => <option key={opt.key} value={opt.key}>{opt.label}</option>)}
-                        </select>
+                        <div className={styles.controlSelectWrap}>
+                          <SelectDropdown
+                            size="sm"
+                            ariaLabel="Тип графика"
+                            value={widget.chartType}
+                            onChange={(val) => updateChartWidget(widget.id, { chartType: val as ChartType })}
+                            options={CHART_TYPE_OPTIONS.map((opt) => ({ value: opt.key, label: opt.label }))}
+                          />
+                        </div>
 
                         <button
                           type="button"
@@ -718,12 +743,15 @@ export default function PartnerAnalyticsPage() {
 
               {newKind === "kpi" ? (
                 <>
-                  <label>
+                  <div className={styles.modalField}>
                     <span>Показатель</span>
-                    <select value={newKpiMetric} onChange={(e) => setNewKpiMetric(e.target.value as KpiMetricKey)}>
-                      {KPI_OPTIONS.map((opt) => <option key={opt.key} value={opt.key}>{opt.label}</option>)}
-                    </select>
-                  </label>
+                    <SelectDropdown
+                      ariaLabel="Показатель"
+                      value={newKpiMetric}
+                      onChange={(val) => setNewKpiMetric(val as KpiMetricKey)}
+                      options={KPI_OPTIONS.map((opt) => ({ value: opt.key, label: opt.label }))}
+                    />
+                  </div>
 
                   <label className={styles.toggleKpi}>
                     <input type="checkbox" checked={newKpiAccent} onChange={(e) => setNewKpiAccent(e.target.checked)} />
@@ -732,26 +760,35 @@ export default function PartnerAnalyticsPage() {
                 </>
               ) : (
                 <>
-                  <label>
+                  <div className={styles.modalField}>
                     <span>Срез данных</span>
-                    <select value={newDataset} onChange={(e) => handleDatasetChange(e.target.value as DatasetKey)}>
-                      {DATASET_OPTIONS.map((opt) => <option key={opt.key} value={opt.key}>{opt.label}</option>)}
-                    </select>
-                  </label>
+                    <SelectDropdown
+                      ariaLabel="Срез данных"
+                      value={newDataset}
+                      onChange={(val) => handleDatasetChange(val as DatasetKey)}
+                      options={DATASET_OPTIONS.map((opt) => ({ value: opt.key, label: opt.label }))}
+                    />
+                  </div>
 
-                  <label>
+                  <div className={styles.modalField}>
                     <span>Показатель</span>
-                    <select value={newMetric} onChange={(e) => setNewMetric(e.target.value as MetricKey)}>
-                      {allowedNewMetrics.map((m) => <option key={m} value={m}>{METRIC_LABELS[m]}</option>)}
-                    </select>
-                  </label>
+                    <SelectDropdown
+                      ariaLabel="Показатель"
+                      value={newMetric}
+                      onChange={(val) => setNewMetric(val as MetricKey)}
+                      options={allowedNewMetrics.map((m) => ({ value: m, label: METRIC_LABELS[m] }))}
+                    />
+                  </div>
 
-                  <label>
+                  <div className={styles.modalField}>
                     <span>Тип визуализации</span>
-                    <select value={newChartType} onChange={(e) => setNewChartType(e.target.value as ChartType)}>
-                      {CHART_TYPE_OPTIONS.map((opt) => <option key={opt.key} value={opt.key}>{opt.label}</option>)}
-                    </select>
-                  </label>
+                    <SelectDropdown
+                      ariaLabel="Тип визуализации"
+                      value={newChartType}
+                      onChange={(val) => setNewChartType(val as ChartType)}
+                      options={CHART_TYPE_OPTIONS.map((opt) => ({ value: opt.key, label: opt.label }))}
+                    />
+                  </div>
 
                   <label className={styles.toggleKpi}>
                     <input type="checkbox" checked={newWide} onChange={(e) => setNewWide(e.target.checked)} />

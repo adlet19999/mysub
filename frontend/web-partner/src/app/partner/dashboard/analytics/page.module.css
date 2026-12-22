@@ -110,12 +110,25 @@
   gap: 12px;
 }
 
-.filterGrid label {
+.filterGrid label,
+.filterField {
   display: grid;
   gap: 5px;
   font-size: 12px;
   font-weight: 600;
   color: #64748b;
+}
+
+.controlSelectWrap {
+  min-width: 145px;
+}
+
+.modalField {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #475569;
 }
 
 .filterGrid input,
@@ -535,7 +548,7 @@
   max-width: 460px;
   background: #fff;
   border-radius: 18px;
-  overflow: hidden;
+  overflow: visible;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.25);
 }
 

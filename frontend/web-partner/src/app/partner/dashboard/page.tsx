@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { SelectDropdown } from "../../../components/SelectDropdown";
 import styles from "./page.module.css";
 
 type Booking = {
@@ -359,9 +360,9 @@ export default function PartnerDashboardPage() {
       </section>
 
       {isFiltersOpen && <section className={styles.advancedFilters} aria-label="Дополнительные фильтры">
-        <label className={styles.selectGroup}>Статус<select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="all">Все статусы</option>{statusOptions.map((status) => <option key={status} value={status}>{STATUS_LABELS[status] || status}</option>)}</select></label>
-        <label className={styles.selectGroup}>Услуга<select value={serviceFilter} onChange={(event) => setServiceFilter(event.target.value)}><option value="all">Все услуги</option>{serviceOptions.map((service) => <option key={service} value={service}>{service}</option>)}</select></label>
-        <label className={styles.selectGroup}>Специалист<select value={specialistFilter} onChange={(event) => setSpecialistFilter(event.target.value)}><option value="all">Все специалисты</option>{specialistOptions.map((specialist) => <option key={specialist} value={specialist}>{specialist}</option>)}</select></label>
+        <div className={styles.selectGroup}><span>Статус</span><SelectDropdown ariaLabel="Статус" value={statusFilter} onChange={setStatusFilter} options={[{ value: "all", label: "Все статусы" }, ...statusOptions.map((status) => ({ value: status, label: STATUS_LABELS[status] || status }))]} /></div>
+        <div className={styles.selectGroup}><span>Услуга</span><SelectDropdown ariaLabel="Услуга" value={serviceFilter} onChange={setServiceFilter} options={[{ value: "all", label: "Все услуги" }, ...serviceOptions.map((service) => ({ value: service, label: service }))]} /></div>
+        <div className={styles.selectGroup}><span>Специалист</span><SelectDropdown ariaLabel="Специалист" value={specialistFilter} onChange={setSpecialistFilter} options={[{ value: "all", label: "Все специалисты" }, ...specialistOptions.map((specialist) => ({ value: specialist, label: specialist }))]} /></div>
       </section>}
 
       <div className={styles.tableBox}>
@@ -379,17 +380,21 @@ export default function PartnerDashboardPage() {
       {!isLoading && !loadError && filteredRows.length > 0 && (
         <div className={styles.paginationBar}>
           <div className={styles.paginationInfo}>
-            <label htmlFor="stats-page-size">Показывать</label>
-            <select
-              id="stats-page-size"
-              value={pageSize}
-              onChange={(event) => setPageSize(Number(event.target.value) as 10 | 20 | 50 | 100)}
-            >
-              <option value={10}>10</option>
-              <option value={20}>20</option>
-              <option value={50}>50</option>
-              <option value={100}>100</option>
-            </select>
+            <span>Показывать</span>
+            <div style={{ width: 84 }}>
+              <SelectDropdown
+                size="sm"
+                ariaLabel="Показывать строк"
+                value={String(pageSize)}
+                onChange={(val) => setPageSize(Number(val) as 10 | 20 | 50 | 100)}
+                options={[
+                  { value: "10", label: "10" },
+                  { value: "20", label: "20" },
+                  { value: "50", label: "50" },
+                  { value: "100", label: "100" },
+                ]}
+              />
+            </div>
             <span>
               Показано {startIndex + 1}–{Math.min(startIndex + pageSize, filteredRows.length)} из {filteredRows.length}
             </span>

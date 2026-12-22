@@ -2594,6 +2594,20 @@ export default function SchedulePage() {
                 );
               })}
             </div>
+            <div className={styles.calendarFooter}>
+              <button
+                type="button"
+                className={styles.calendarTodayButton}
+                onClick={() => {
+                  const today = new Date();
+                  setSelectedDate(today);
+                  setCalendarMonth(new Date(today.getFullYear(), today.getMonth(), 1));
+                  setIsDatePickerOpen(false);
+                }}
+              >
+                Сегодня
+              </button>
+            </div>
           </div>
         ) : null}
       </section>
