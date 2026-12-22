@@ -10,15 +10,36 @@ import styles from "./page.module.css";
 type GroupBy = "day" | "week" | "month";
 type DatasetKey = "timeline" | "by_service" | "by_specialist" | "by_status" | "by_weekday" | "by_hour" | "by_source";
 type MetricKey = "revenue" | "bookings" | "completed" | "cancelled";
+type KpiMetricKey =
+  | "revenue"
+  | "total_bookings"
+  | "completed_bookings"
+  | "cancelled_bookings"
+  | "no_show_bookings"
+  | "average_check"
+  | "unique_clients"
+  | "mobile_bookings"
+  | "completion_rate";
 
 type ChartWidgetConfig = {
   id: string;
+  kind: "chart";
   title: string;
   dataset: DatasetKey;
   metric: MetricKey;
   chartType: ChartType;
   wide: boolean;
 };
+
+type KpiWidgetConfig = {
+  id: string;
+  kind: "kpi";
+  title: string;
+  kpiMetric: KpiMetricKey;
+  accent?: boolean;
+};
+
+type DashboardWidget = ChartWidgetConfig | KpiWidgetConfig;
 
 type AnalyticsPayload = {
   period: { date_from: string; date_to: string; group_by: GroupBy };
@@ -48,37 +69,47 @@ const API_BASE = process.env.NEXT_PUBLIC_API_BASE?.trim() || "/api/v1";
 const TENANT_DEFAULT = process.env.NEXT_PUBLIC_TENANT_SLUG ?? "public";
 
 const CHART_TYPE_OPTIONS: { key: ChartType; label: string }[] = [
-  { key: "area", label: "Область" },
-  { key: "line", label: "Линия" },
-  { key: "bar", label: "Столбцы" },
+  { key: "bar", label: "Столбчатая" },
+  { key: "line", label: "Линейная" },
+  { key: "area", label: "Линейная с заливкой" },
+  { key: "pie", label: "Круговая (Пирог)" },
   { key: "horizontal", label: "Горизонтальная" },
-  { key: "pie", label: "Круговая (Pie)" },
 ];
 
 const DATASET_OPTIONS: { key: DatasetKey; label: string; metrics: MetricKey[] }[] = [
-  { key: "timeline", label: "Динамика по времени", metrics: ["revenue", "bookings", "completed", "cancelled"] },
-  { key: "by_service", label: "По услугам", metrics: ["revenue", "bookings", "completed"] },
-  { key: "by_specialist", label: "По специалистам", metrics: ["revenue", "bookings", "completed"] },
-  { key: "by_status", label: "По статусам", metrics: ["bookings"] },
-  { key: "by_weekday", label: "По дням недели", metrics: ["bookings", "revenue"] },
-  { key: "by_hour", label: "По часам (пики)", metrics: ["bookings"] },
-  { key: "by_source", label: "Источники записей", metrics: ["bookings"] },
+  { key: "timeline", label: "По времени (дни / недели / месяцы)", metrics: ["revenue", "bookings", "completed", "cancelled"] },
+  { key: "by_service", label: "В срезе услуг", metrics: ["revenue", "bookings", "completed"] },
+  { key: "by_specialist", label: "В срезе специалистов", metrics: ["revenue", "bookings", "completed"] },
+  { key: "by_status", label: "По статусам записей", metrics: ["bookings"] },
+  { key: "by_weekday", label: "По дням недели (Пн–Вс)", metrics: ["bookings", "revenue"] },
+  { key: "by_hour", label: "По часам (пиковая нагрузка)", metrics: ["bookings"] },
+  { key: "by_source", label: "По источникам (Приложение / Вручную)", metrics: ["bookings"] },
+];
+
+const KPI_OPTIONS: { key: KpiMetricKey; label: string; hint: string }[] = [
+  { key: "revenue", label: "Общая выручка", hint: "По завершённым записям" },
+  { key: "total_bookings", label: "Общее количество записей", hint: "Все записи за период" },
+  { key: "completed_bookings", label: "Завершённые записи", hint: "Состоявшиеся визиты" },
+  { key: "cancelled_bookings", label: "Отменённые записи", hint: "Отмены за период" },
+  { key: "no_show_bookings", label: "Неявки", hint: "Клиент не пришёл" },
+  { key: "average_check", label: "Средний чек", hint: "На 1 завершённый визит" },
+  { key: "unique_clients", label: "Уникальные клиенты", hint: "Разных клиентов за период" },
+  { key: "mobile_bookings", label: "Записи из приложения", hint: "Оформлено клиентами онлайн" },
+  { key: "completion_rate", label: "Процент выполнения", hint: "Доля завершённых записей" },
 ];
 
 const METRIC_LABELS: Record<MetricKey, string> = {
   revenue: "Выручка (₸)",
-  bookings: "Записи",
+  bookings: "Количество записей",
   completed: "Завершённые",
   cancelled: "Отменённые",
 };
 
-const DEFAULT_WIDGETS: ChartWidgetConfig[] = [
-  { id: "w-timeline-rev", title: "Динамика выручки", dataset: "timeline", metric: "revenue", chartType: "area", wide: true },
-  { id: "w-status-pie", title: "Распределение по статусам", dataset: "by_status", metric: "bookings", chartType: "pie", wide: false },
-  { id: "w-services-bar", title: "Топ услуг по выручке", dataset: "by_service", metric: "revenue", chartType: "horizontal", wide: false },
-  { id: "w-weekday-bar", title: "Нагрузка по дням недели", dataset: "by_weekday", metric: "bookings", chartType: "bar", wide: false },
-  { id: "w-hours-line", title: "Пиковые часы записей", dataset: "by_hour", metric: "bookings", chartType: "line", wide: false },
-];
+function formatKpiValue(summary: AnalyticsPayload["summary"], key: KpiMetricKey): string {
+  if (key === "revenue" || key === "average_check") return formatMoney(summary[key]);
+  if (key === "completion_rate") return `${summary.completion_rate}%`;
+  return summary[key].toLocaleString("ru-RU");
+}
 
 function toIsoDate(date: Date): string {
   const y = date.getFullYear();
@@ -165,17 +196,19 @@ export default function PartnerAnalyticsPage() {
   const [error, setError] = useState("");
   const [exporting, setExporting] = useState<"" | "xlsx" | "csv">("");
 
-  const [widgets, setWidgets] = useState<ChartWidgetConfig[]>(DEFAULT_WIDGETS);
-  const [showKpis, setShowKpis] = useState(true);
+  const [widgets, setWidgets] = useState<DashboardWidget[]>([]);
   const [isAddOpen, setIsAddOpen] = useState(false);
+  const [newKind, setNewKind] = useState<"chart" | "kpi">("chart");
   const [newTitle, setNewTitle] = useState("");
-  const [newDataset, setNewDataset] = useState<DatasetKey>("by_specialist");
+  const [newDataset, setNewDataset] = useState<DatasetKey>("by_service");
   const [newMetric, setNewMetric] = useState<MetricKey>("revenue");
   const [newChartType, setNewChartType] = useState<ChartType>("bar");
   const [newWide, setNewWide] = useState(false);
+  const [newKpiMetric, setNewKpiMetric] = useState<KpiMetricKey>("revenue");
+  const [newKpiAccent, setNewKpiAccent] = useState(false);
 
   const storageKey = useMemo(
-    () => (partnerEmail ? `partner_analytics_layout_v1:${partnerEmail}` : ""),
+    () => (partnerEmail ? `partner_analytics_layout_v2:${partnerEmail}` : ""),
     [partnerEmail],
   );
 
@@ -196,20 +229,21 @@ export default function PartnerAnalyticsPage() {
     if (!storageKey || typeof window === "undefined") return;
     try {
       const saved = localStorage.getItem(storageKey);
-      if (!saved) return;
-      const parsed = JSON.parse(saved) as { widgets?: ChartWidgetConfig[]; showKpis?: boolean };
-      if (Array.isArray(parsed.widgets) && parsed.widgets.length > 0) setWidgets(parsed.widgets);
-      if (typeof parsed.showKpis === "boolean") setShowKpis(parsed.showKpis);
+      if (!saved) {
+        setWidgets([]);
+        return;
+      }
+      const parsed = JSON.parse(saved) as { widgets?: DashboardWidget[] };
+      setWidgets(Array.isArray(parsed.widgets) ? parsed.widgets : []);
     } catch {
-      // ignore invalid saved layout
+      setWidgets([]);
     }
   }, [storageKey]);
 
-  function persistLayout(nextWidgets: ChartWidgetConfig[], nextShowKpis = showKpis) {
+  function persistLayout(nextWidgets: DashboardWidget[]) {
     setWidgets(nextWidgets);
-    setShowKpis(nextShowKpis);
     if (storageKey && typeof window !== "undefined") {
-      localStorage.setItem(storageKey, JSON.stringify({ widgets: nextWidgets, showKpis: nextShowKpis }));
+      localStorage.setItem(storageKey, JSON.stringify({ widgets: nextWidgets }));
     }
   }
 
@@ -288,8 +322,10 @@ export default function PartnerAnalyticsPage() {
     }
   }
 
-  function updateWidget(id: string, patch: Partial<ChartWidgetConfig>) {
-    persistLayout(widgets.map((item) => (item.id === id ? { ...item, ...patch } : item)));
+  function updateChartWidget(id: string, patch: Partial<ChartWidgetConfig>) {
+    persistLayout(
+      widgets.map((item) => (item.id === id && item.kind === "chart" ? { ...item, ...patch } : item)),
+    );
   }
 
   function moveWidget(index: number, delta: -1 | 1) {
@@ -305,6 +341,12 @@ export default function PartnerAnalyticsPage() {
     persistLayout(widgets.filter((item) => item.id !== id));
   }
 
+  function openAddModal(kind: "chart" | "kpi") {
+    setNewKind(kind);
+    setNewTitle("");
+    setIsAddOpen(true);
+  }
+
   function handleDatasetChange(nextDataset: DatasetKey) {
     setNewDataset(nextDataset);
     const allowed = DATASET_OPTIONS.find((item) => item.key === nextDataset)?.metrics ?? ["bookings"];
@@ -312,34 +354,55 @@ export default function PartnerAnalyticsPage() {
   }
 
   function addWidget() {
+    if (newKind === "kpi") {
+      const kpiMeta = KPI_OPTIONS.find((item) => item.key === newKpiMetric);
+      const nextKpi: KpiWidgetConfig = {
+        id: `kpi-${Date.now()}`,
+        kind: "kpi",
+        title: newTitle.trim() || kpiMeta?.label || "Показатель",
+        kpiMetric: newKpiMetric,
+        accent: newKpiAccent,
+      };
+      persistLayout([...widgets, nextKpi]);
+      setNewTitle("");
+      setIsAddOpen(false);
+      return;
+    }
+
     const datasetLabel = DATASET_OPTIONS.find((item) => item.key === newDataset)?.label ?? "График";
-    const title = newTitle.trim() || `${datasetLabel}: ${METRIC_LABELS[newMetric]}`;
-    const next: ChartWidgetConfig = {
-      id: `w-${Date.now()}`,
+    const title = newTitle.trim() || `${datasetLabel} — ${METRIC_LABELS[newMetric]}`;
+    const nextChart: ChartWidgetConfig = {
+      id: `chart-${Date.now()}`,
+      kind: "chart",
       title,
       dataset: newDataset,
       metric: newMetric,
       chartType: newChartType,
       wide: newWide,
     };
-    persistLayout([...widgets, next]);
+    persistLayout([...widgets, nextChart]);
     setNewTitle("");
     setIsAddOpen(false);
   }
 
   const allowedNewMetrics = DATASET_OPTIONS.find((item) => item.key === newDataset)?.metrics ?? ["bookings"];
+  const kpiWidgets = widgets.filter((item): item is KpiWidgetConfig => item.kind === "kpi");
+  const chartWidgets = widgets.filter((item): item is ChartWidgetConfig => item.kind === "chart");
 
   return (
     <section className={styles.page}>
       <header className={styles.header}>
         <div>
           <h2 className={styles.title}>Аналитика</h2>
-          <p className={styles.subtitle}>Настраивайте графики под свой бизнес и выгружайте отчёты в Excel</p>
+          <p className={styles.subtitle}>Соберите свой дашборд из карточек и графиков и выгружайте отчёты в Excel</p>
         </div>
 
         <div className={styles.headerActions}>
-          <button type="button" className={styles.secondaryBtn} onClick={() => setIsAddOpen(true)}>
-            <Plus size={16} aria-hidden /> Добавить график
+          <button type="button" className={styles.secondaryBtn} onClick={() => openAddModal("kpi")}>
+            <Plus size={16} aria-hidden /> Карточка
+          </button>
+          <button type="button" className={styles.secondaryBtn} onClick={() => openAddModal("chart")}>
+            <Plus size={16} aria-hidden /> График / Пирог
           </button>
           <button
             type="button"
@@ -411,205 +474,262 @@ export default function PartnerAnalyticsPage() {
           </label>
         </div>
 
-        <div className={styles.toolbarBottom}>
-          <label className={styles.toggleKpi}>
-            <input
-              type="checkbox"
-              checked={showKpis}
-              onChange={(e) => persistLayout(widgets, e.target.checked)}
-            />
-            <span>Показывать сводные карточки KPI</span>
-          </label>
-
-          <button
-            type="button"
-            className={styles.resetBtn}
-            onClick={() => persistLayout(DEFAULT_WIDGETS, true)}
-          >
-            <RotateCcw size={14} aria-hidden /> Сбросить дашборд
-          </button>
-        </div>
+        {widgets.length > 0 ? (
+          <div className={styles.toolbarBottom}>
+            <span className={styles.widgetCounter}>Виджетов на дашборде: {widgets.length}</span>
+            <button type="button" className={styles.resetBtn} onClick={() => persistLayout([])}>
+              <RotateCcw size={14} aria-hidden /> Очистить дашборд
+            </button>
+          </div>
+        ) : null}
       </section>
 
       {error ? <p className={styles.errorBanner} role="alert">{error}</p> : null}
 
-      {showKpis && data ? (
-        <section className={styles.kpiGrid} aria-label="Ключевые показатели">
-          <article className={`${styles.kpiCard} ${styles.kpiHighlight}`}>
-            <span>Выручка</span>
-            <strong>{formatMoney(data.summary.revenue)}</strong>
-            <small>По завершённым записям</small>
-          </article>
-          <article className={styles.kpiCard}>
-            <span>Всего записей</span>
-            <strong>{data.summary.total_bookings.toLocaleString("ru-RU")}</strong>
-            <small>Завершено: {data.summary.completed_bookings}</small>
-          </article>
-          <article className={styles.kpiCard}>
-            <span>Средний чек</span>
-            <strong>{formatMoney(data.summary.average_check)}</strong>
-            <small>На 1 завершённый визит</small>
-          </article>
-          <article className={styles.kpiCard}>
-            <span>Выполнение</span>
-            <strong>{data.summary.completion_rate}%</strong>
-            <small>Отмен: {data.summary.cancelled_bookings} · Неявок: {data.summary.no_show_bookings}</small>
-          </article>
-          <article className={styles.kpiCard}>
-            <span>Уникальные клиенты</span>
-            <strong>{data.summary.unique_clients.toLocaleString("ru-RU")}</strong>
-            <small>За выбранный период</small>
-          </article>
-          <article className={styles.kpiCard}>
-            <span>Из приложения</span>
-            <strong>{data.summary.mobile_bookings.toLocaleString("ru-RU")}</strong>
-            <small>Вручную: {data.summary.manual_bookings}</small>
-          </article>
-        </section>
-      ) : null}
-
       {loading && !data ? (
-        <div className={styles.loadingCard}>Загружаем аналитику...</div>
-      ) : (
-        <section className={styles.chartsGrid} aria-label="Графики дашборда">
-          {widgets.map((widget, index) => {
-            const datasetMeta = DATASET_OPTIONS.find((item) => item.key === widget.dataset);
-            const allowedMetrics = datasetMeta?.metrics ?? ["bookings"];
-            const extracted = data ? extractPoints(data, widget) : { points: [], isCurrency: false };
-
-            return (
-              <article
-                key={widget.id}
-                className={`${styles.chartCard} ${widget.wide ? styles.chartCardWide : ""}`}
-              >
-                <header className={styles.chartHeader}>
-                  <div className={styles.chartTitleWrap}>
-                    <h3>{widget.title}</h3>
-                    <span className={styles.chartSub}>{datasetMeta?.label}</span>
-                  </div>
-
-                  <div className={styles.chartControls}>
-                    {allowedMetrics.length > 1 ? (
-                      <select
-                        aria-label="Метрика графика"
-                        value={widget.metric}
-                        onChange={(e) => updateWidget(widget.id, { metric: e.target.value as MetricKey })}
-                      >
-                        {allowedMetrics.map((m) => <option key={m} value={m}>{METRIC_LABELS[m]}</option>)}
-                      </select>
-                    ) : null}
-
-                    <select
-                      aria-label="Тип графика"
-                      value={widget.chartType}
-                      onChange={(e) => updateWidget(widget.id, { chartType: e.target.value as ChartType })}
-                    >
-                      {CHART_TYPE_OPTIONS.map((opt) => <option key={opt.key} value={opt.key}>{opt.label}</option>)}
-                    </select>
-
-                    <button
-                      type="button"
-                      className={styles.iconBtn}
-                      title={widget.wide ? "Сделать в половину ширины" : "Растянуть на всю ширину"}
-                      onClick={() => updateWidget(widget.id, { wide: !widget.wide })}
-                    >
-                      <SlidersHorizontal size={14} aria-hidden />
-                    </button>
-                    <button
-                      type="button"
-                      className={styles.iconBtn}
-                      title="Переместить раньше"
-                      disabled={index === 0}
-                      onClick={() => moveWidget(index, -1)}
-                    >
-                      <ArrowLeft size={14} aria-hidden />
-                    </button>
-                    <button
-                      type="button"
-                      className={styles.iconBtn}
-                      title="Переместить позже"
-                      disabled={index === widgets.length - 1}
-                      onClick={() => moveWidget(index, 1)}
-                    >
-                      <ArrowRight size={14} aria-hidden />
-                    </button>
-                    <button
-                      type="button"
-                      className={`${styles.iconBtn} ${styles.iconBtnDanger}`}
-                      title="Удалить график"
-                      onClick={() => removeWidget(widget.id)}
-                    >
-                      <Trash2 size={14} aria-hidden />
-                    </button>
-                  </div>
-                </header>
-
-                <AnalyticsChart
-                  chartId={widget.id}
-                  type={widget.chartType}
-                  data={extracted.points}
-                  isCurrency={extracted.isCurrency}
-                />
-              </article>
-            );
-          })}
-
-          {!widgets.length ? (
-            <div className={styles.emptyDashboard}>
-              <p>На дашборде пока нет графиков.</p>
-              <button type="button" className={styles.primaryBtn} onClick={() => setIsAddOpen(true)}>
-                <Plus size={16} aria-hidden /> Добавить первый график
-              </button>
-            </div>
-          ) : null}
+        <div className={styles.loadingCard}>Загружаем данные...</div>
+      ) : !widgets.length ? (
+        <section className={styles.emptyDashboard}>
+          <h3>Ваш дашборд пока пуст</h3>
+          <p>
+            По умолчанию здесь ничего нет — соберите аналитику под свои задачи: добавьте карточки
+            общей выручки или записей и графики (столбчатый, линейный, круговой) в нужном срезе.
+          </p>
+          <div className={styles.emptyActions}>
+            <button type="button" className={styles.primaryBtn} onClick={() => openAddModal("chart")}>
+              <Plus size={16} aria-hidden /> Добавить график или пирог
+            </button>
+            <button type="button" className={styles.secondaryBtn} onClick={() => openAddModal("kpi")}>
+              <Plus size={16} aria-hidden /> Добавить карточку показателя
+            </button>
+          </div>
         </section>
+      ) : (
+        <>
+          {kpiWidgets.length > 0 && data ? (
+            <section className={styles.kpiCustomGrid} aria-label="Карточки показателей">
+              {kpiWidgets.map((widget) => {
+                const fullIndex = widgets.findIndex((item) => item.id === widget.id);
+                const meta = KPI_OPTIONS.find((item) => item.key === widget.kpiMetric);
+                return (
+                  <article
+                    key={widget.id}
+                    className={`${styles.kpiCard} ${widget.accent ? styles.kpiHighlight : ""}`}
+                  >
+                    <div className={styles.kpiTop}>
+                      <span>{widget.title}</span>
+                      <button
+                        type="button"
+                        className={styles.kpiDeleteBtn}
+                        title="Удалить карточку"
+                        onClick={() => removeWidget(widget.id)}
+                      >
+                        <X size={14} aria-hidden />
+                      </button>
+                    </div>
+                    <strong>{formatKpiValue(data.summary, widget.kpiMetric)}</strong>
+                    <div className={styles.kpiFooter}>
+                      <small>{meta?.hint}</small>
+                      <div className={styles.kpiOrderBtns}>
+                        <button
+                          type="button"
+                          className={styles.kpiDeleteBtn}
+                          disabled={fullIndex <= 0}
+                          onClick={() => moveWidget(fullIndex, -1)}
+                          title="Раньше"
+                        >
+                          <ArrowLeft size={12} aria-hidden />
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.kpiDeleteBtn}
+                          disabled={fullIndex >= widgets.length - 1}
+                          onClick={() => moveWidget(fullIndex, 1)}
+                          title="Позже"
+                        >
+                          <ArrowRight size={12} aria-hidden />
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </section>
+          ) : null}
+
+          {chartWidgets.length > 0 ? (
+            <section className={styles.chartsGrid} aria-label="Графики дашборда">
+              {chartWidgets.map((widget) => {
+                const fullIndex = widgets.findIndex((item) => item.id === widget.id);
+                const datasetMeta = DATASET_OPTIONS.find((item) => item.key === widget.dataset);
+                const allowedMetrics = datasetMeta?.metrics ?? ["bookings"];
+                const extracted = data ? extractPoints(data, widget) : { points: [], isCurrency: false };
+
+                return (
+                  <article
+                    key={widget.id}
+                    className={`${styles.chartCard} ${widget.wide ? styles.chartCardWide : ""}`}
+                  >
+                    <header className={styles.chartHeader}>
+                      <div className={styles.chartTitleWrap}>
+                        <h3>{widget.title}</h3>
+                        <span className={styles.chartSub}>{datasetMeta?.label}</span>
+                      </div>
+
+                      <div className={styles.chartControls}>
+                        {allowedMetrics.length > 1 ? (
+                          <select
+                            aria-label="Метрика графика"
+                            value={widget.metric}
+                            onChange={(e) => updateChartWidget(widget.id, { metric: e.target.value as MetricKey })}
+                          >
+                            {allowedMetrics.map((m) => <option key={m} value={m}>{METRIC_LABELS[m]}</option>)}
+                          </select>
+                        ) : null}
+
+                        <select
+                          aria-label="Тип графика"
+                          value={widget.chartType}
+                          onChange={(e) => updateChartWidget(widget.id, { chartType: e.target.value as ChartType })}
+                        >
+                          {CHART_TYPE_OPTIONS.map((opt) => <option key={opt.key} value={opt.key}>{opt.label}</option>)}
+                        </select>
+
+                        <button
+                          type="button"
+                          className={styles.iconBtn}
+                          title={widget.wide ? "В половину ширины" : "На всю ширину"}
+                          onClick={() => updateChartWidget(widget.id, { wide: !widget.wide })}
+                        >
+                          <SlidersHorizontal size={14} aria-hidden />
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.iconBtn}
+                          title="Переместить раньше"
+                          disabled={fullIndex <= 0}
+                          onClick={() => moveWidget(fullIndex, -1)}
+                        >
+                          <ArrowLeft size={14} aria-hidden />
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.iconBtn}
+                          title="Переместить позже"
+                          disabled={fullIndex >= widgets.length - 1}
+                          onClick={() => moveWidget(fullIndex, 1)}
+                        >
+                          <ArrowRight size={14} aria-hidden />
+                        </button>
+                        <button
+                          type="button"
+                          className={`${styles.iconBtn} ${styles.iconBtnDanger}`}
+                          title="Удалить график"
+                          onClick={() => removeWidget(widget.id)}
+                        >
+                          <Trash2 size={14} aria-hidden />
+                        </button>
+                      </div>
+                    </header>
+
+                    <AnalyticsChart
+                      chartId={widget.id}
+                      type={widget.chartType}
+                      data={extracted.points}
+                      isCurrency={extracted.isCurrency}
+                    />
+                  </article>
+                );
+              })}
+            </section>
+          ) : null}
+        </>
       )}
 
       {isAddOpen ? (
-        <div className={styles.modalOverlay} role="dialog" aria-modal="true" aria-label="Добавить график">
+        <div className={styles.modalOverlay} role="dialog" aria-modal="true" aria-label="Добавить виджет">
           <div className={styles.modal}>
             <header className={styles.modalHeader}>
-              <h3>Новый график</h3>
+              <h3>Новый виджет</h3>
               <button type="button" className={styles.iconBtn} onClick={() => setIsAddOpen(false)} aria-label="Закрыть">
                 <X size={18} aria-hidden />
               </button>
             </header>
 
             <div className={styles.modalBody}>
+              <div className={styles.kindSwitch} role="tablist" aria-label="Тип виджета">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={newKind === "chart"}
+                  className={newKind === "chart" ? styles.kindTabActive : styles.kindTab}
+                  onClick={() => setNewKind("chart")}
+                >
+                  График / Пирог
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={newKind === "kpi"}
+                  className={newKind === "kpi" ? styles.kindTabActive : styles.kindTab}
+                  onClick={() => setNewKind("kpi")}
+                >
+                  Карточка показателя
+                </button>
+              </div>
+
               <label>
-                <span>Название графика (необязательно)</span>
+                <span>Название (необязательно)</span>
                 <input
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
-                  placeholder="Например: Выручка по мастерам"
+                  placeholder={newKind === "kpi" ? "Например: Выручка за месяц" : "Например: Выручка по мастерам"}
                 />
               </label>
 
-              <label>
-                <span>Разрез данных</span>
-                <select value={newDataset} onChange={(e) => handleDatasetChange(e.target.value as DatasetKey)}>
-                  {DATASET_OPTIONS.map((opt) => <option key={opt.key} value={opt.key}>{opt.label}</option>)}
-                </select>
-              </label>
+              {newKind === "kpi" ? (
+                <>
+                  <label>
+                    <span>Показатель</span>
+                    <select value={newKpiMetric} onChange={(e) => setNewKpiMetric(e.target.value as KpiMetricKey)}>
+                      {KPI_OPTIONS.map((opt) => <option key={opt.key} value={opt.key}>{opt.label}</option>)}
+                    </select>
+                  </label>
 
-              <label>
-                <span>Показатель</span>
-                <select value={newMetric} onChange={(e) => setNewMetric(e.target.value as MetricKey)}>
-                  {allowedNewMetrics.map((m) => <option key={m} value={m}>{METRIC_LABELS[m]}</option>)}
-                </select>
-              </label>
+                  <label className={styles.toggleKpi}>
+                    <input type="checkbox" checked={newKpiAccent} onChange={(e) => setNewKpiAccent(e.target.checked)} />
+                    <span>Выделить карточку цветом (акцентная)</span>
+                  </label>
+                </>
+              ) : (
+                <>
+                  <label>
+                    <span>Срез данных</span>
+                    <select value={newDataset} onChange={(e) => handleDatasetChange(e.target.value as DatasetKey)}>
+                      {DATASET_OPTIONS.map((opt) => <option key={opt.key} value={opt.key}>{opt.label}</option>)}
+                    </select>
+                  </label>
 
-              <label>
-                <span>Тип графика</span>
-                <select value={newChartType} onChange={(e) => setNewChartType(e.target.value as ChartType)}>
-                  {CHART_TYPE_OPTIONS.map((opt) => <option key={opt.key} value={opt.key}>{opt.label}</option>)}
-                </select>
-              </label>
+                  <label>
+                    <span>Показатель</span>
+                    <select value={newMetric} onChange={(e) => setNewMetric(e.target.value as MetricKey)}>
+                      {allowedNewMetrics.map((m) => <option key={m} value={m}>{METRIC_LABELS[m]}</option>)}
+                    </select>
+                  </label>
 
-              <label className={styles.toggleKpi}>
-                <input type="checkbox" checked={newWide} onChange={(e) => setNewWide(e.target.checked)} />
-                <span>На всю ширину экрана</span>
-              </label>
+                  <label>
+                    <span>Тип визуализации</span>
+                    <select value={newChartType} onChange={(e) => setNewChartType(e.target.value as ChartType)}>
+                      {CHART_TYPE_OPTIONS.map((opt) => <option key={opt.key} value={opt.key}>{opt.label}</option>)}
+                    </select>
+                  </label>
+
+                  <label className={styles.toggleKpi}>
+                    <input type="checkbox" checked={newWide} onChange={(e) => setNewWide(e.target.checked)} />
+                    <span>На всю ширину экрана</span>
+                  </label>
+                </>
+              )}
             </div>
 
             <footer className={styles.modalFooter}>
