@@ -61,11 +61,15 @@ class Command(BaseCommand):
                                                         business_category=name, user_type="partner").first()
                 if not partner or user.has_usable_password() or not user.is_active:
                     raise CommandError(f"Конфликт тестового аккаунта: {name}. Изменения отменены.")
+            if code == "courses":
+                self.ensure_course_pass(partner, category, kind)
             for service in partner.services.filter(tenant_slug="public", is_active=True).order_by("id"):
                 row = {"category": code, "category_id": business.pk, "partner_id": partner.pk,
                        "service_id": service.pk, "price": str(service.price), "duration_minutes": service.duration_minutes,
                        "specialist_ids": list(partner.specialists.filter(capabilities__service=service).values_list("id", flat=True)),
                        "resource_ids": list(service.mobile_resources.values_list("id", flat=True))}
+                if service.is_pass:
+                    row.update(visit_count=service.visit_count, pass_price_mode=service.pass_price_mode)
                 if service.service_type == "group":
                     group = service.booking_groups.get()
                     row.update(group_id=group.pk, sessions=self.sessions(group, day))
@@ -73,6 +77,18 @@ class Command(BaseCommand):
                     row["table_id"] = BusinessTable.objects.get(partner_profile=partner).pk
                 rows.append(row)
         return json.dumps({"city": city.name, "city_id": city.pk, "date": day.isoformat(), "data": rows}, ensure_ascii=False)
+
+    def ensure_course_pass(self, partner, category, kind):
+        offer, created = Service.objects.get_or_create(
+            partner_profile=partner, tenant_slug="public", name="Абонемент APK 7",
+            defaults={"category": category, "kind": kind, "is_pass": True, "visit_count": 3,
+                      "pass_price_mode": "total", "price": 10000, "slot_interval_minutes": 30,
+                      "details": {"audience": "any"}},
+        )
+        if created:
+            teacher = Specialist.objects.create(partner_profile=partner, tenant_slug="public",
+                                                full_name="Педагог APK 7", working_schedule=SCHEDULE)
+            SpecialistService.objects.create(specialist=teacher, service=offer)
 
     def create_services(self, partner, category, kind, code):
         for index in range(2 if code in {"courses", "medical"} else 1):

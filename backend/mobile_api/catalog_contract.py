@@ -45,6 +45,10 @@ def booking_category(service):
     return category_code(service.category.name) or category_code(service.partner_profile.business_category)
 
 
+def resource_kind(service):
+    return {"photo_studio": "hall", "recreation": "unit"}.get(booking_category(service))
+
+
 def resource_error(resource, start, duration, exclude_booking_id=None):
     message = working_schedule_error(resource.working_schedule, start, duration)
     if message:
@@ -64,6 +68,8 @@ def resource_error(resource, start, duration, exclude_booking_id=None):
 
 
 def resource_data(resource):
+    services = resource.services.filter(is_active=True, tenant_slug="public", partner_profile=resource.partner,
+                                        service_type="individual", is_pass=False).select_related("category", "partner_profile")
     return {"id": resource.id, "name": resource.name, "kind": resource.kind, "capacity": resource.capacity,
-            "service_ids": list(resource.services.filter(is_active=True, tenant_slug="public", partner_profile=resource.partner).order_by("id").values_list("id", flat=True)),
+            "service_ids": [item.pk for item in services.order_by("id") if resource_kind(item) == resource.kind],
             "booking_period": "fixed_duration"}

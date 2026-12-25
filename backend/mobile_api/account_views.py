@@ -1,3 +1,4 @@
+import hashlib
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
@@ -19,8 +20,8 @@ from partner_api.views import (
     has_client_booking_overlap, group_booking_error,
 )
 from partner_api.intervals import slot_error
-from partner_api.restaurant import choose_table, HOLD
-from .catalog_contract import resource_error
+from partner_api.restaurant import choose_table, HOLD, is_restaurant
+from .catalog_contract import resource_error, resource_kind
 from .booking_contract import booking_identity, booking_revision, claim_unowned_bookings, owned_bookings, status_group
 from .models import (
     BookingReview, CustomerProfile, Favorite, MobileBookingRecord, MobileBookingRequest,
@@ -59,7 +60,8 @@ def review_data(review, public=False):
     return data
 
 
-def page(request, query):
+def page(request, query, *, scope):
+    salt = f"mobile-feed:{scope}"
     try:
         limit = int(request.query_params.get("limit", "20"))
     except (TypeError, ValueError):
@@ -72,7 +74,7 @@ def page(request, query):
     cursor = request.query_params.get("cursor")
     if cursor:
         try:
-            position = signing.loads(cursor, salt="mobile-feed")
+            position = signing.loads(cursor, salt=salt)
             instant = parse_datetime(position["created_at"])
             identity = int(position["id"])
             if instant is None or position["oldest"] != oldest:
@@ -88,41 +90,73 @@ def page(request, query):
     next_cursor = None
     if len(items) > limit:
         last = items[limit - 1]
-        next_cursor = signing.dumps({"created_at": last.created_at.isoformat(), "id": last.id, "oldest": oldest}, salt="mobile-feed")
+        next_cursor = signing.dumps({"created_at": last.created_at.isoformat(), "id": last.id, "oldest": oldest}, salt=salt)
     return {"items": items[:limit], "next_cursor": next_cursor}, None
 
 
 class FavoriteListSerializer(serializers.Serializer):
     data = CatalogPartnerSerializer(many=True)
+    revision = serializers.CharField(min_length=64, max_length=64)
     total = serializers.IntegerField()
     is_complete = serializers.BooleanField()
+
+
+FAVORITE_REVISION = OpenApiParameter("revision", str, description="Версия списка из GET favorites/. При изменении состава — 409 STALE_FAVORITES.")
+
+
+def favorite_snapshot(customer):
+    return customer.favorites.filter(partner__user__is_active=True, partner__user_type="partner").order_by("-created_at", "-id")
+
+
+def favorite_revision(customer, favorites):
+    # A removal followed by Undo has a new row ID even if the partner IDs are identical.
+    state = [customer.pk, [(item.pk, item.partner_id) for item in favorites]]
+    return hashlib.sha256(str(state).encode()).hexdigest()
+
+
+def favorite_conflict(request, customer):
+    expected = request.query_params.get("revision")
+    if expected is not None and expected != favorite_revision(customer, favorite_snapshot(customer)):
+        return error_response(409, "STALE_FAVORITES", "Список избранного изменился; обновите его", "revision")
 
 
 class MobileFavoritesView(MobileAuthenticatedView):
     @extend_schema(tags=["5. Аккаунт"], auth=[{"MobileBearer": []}], responses={200: FavoriteListSerializer})
     def get(self, request):
-        favorites = self.customer.favorites.filter(partner__user__is_active=True, partner__user_type="partner").select_related("partner__user").order_by("-created_at", "-id")
+        favorites = favorite_snapshot(self.customer).select_related("partner__user")
         data = [serialize_catalog_partner(item.partner, request) for item in favorites]
-        return Response({"data": data, "total": len(data), "is_complete": True})
+        return Response({"data": data, "total": len(data), "is_complete": True,
+                         "revision": favorite_revision(self.customer, favorites)})
 
     @extend_schema(tags=["5. Аккаунт"], auth=[{"MobileBearer": []}], operation_id="mobile_favorites_clear",
-                   summary="Атомарно очистить избранное", responses={204: None})
+                   summary="Атомарно очистить избранное", parameters=[FAVORITE_REVISION], responses={204: None, 409: None})
     def delete(self, request):
+        conflict = favorite_conflict(request, self.customer)
+        if conflict is not None:
+            return conflict
         self.customer.favorites.all().delete()
         return Response(status=204)
 
 
 class MobileFavoriteView(MobileAuthenticatedView):
-    @extend_schema(tags=["5. Аккаунт"], auth=[{"MobileBearer": []}], request=None, responses={200: CatalogPartnerSerializer})
+    @extend_schema(tags=["5. Аккаунт"], auth=[{"MobileBearer": []}], request=None, parameters=[FAVORITE_REVISION],
+                   responses={200: CatalogPartnerSerializer, 409: None})
     def put(self, request, partner_id):
+        conflict = favorite_conflict(request, self.customer)
+        if conflict is not None:
+            return conflict
         partner = active_catalog_partners().filter(id=partner_id).first()
         if not partner:
             return error_response(404, "PARTNER_NOT_FOUND", "Партнёр не найден")
         Favorite.objects.get_or_create(customer=self.customer, partner=partner)
         return Response(serialize_catalog_partner(partner, request))
 
-    @extend_schema(tags=["5. Аккаунт"], auth=[{"MobileBearer": []}], operation_id="mobile_favorite_remove", responses={204: None})
+    @extend_schema(tags=["5. Аккаунт"], auth=[{"MobileBearer": []}], operation_id="mobile_favorite_remove",
+                   parameters=[FAVORITE_REVISION], responses={204: None, 409: None})
     def delete(self, request, partner_id):
+        conflict = favorite_conflict(request, self.customer)
+        if conflict is not None:
+            return conflict
         Favorite.objects.filter(customer=self.customer, partner_id=partner_id).delete()
         return Response(status=204)
 
@@ -191,7 +225,7 @@ class MobilePartnerReviewsView(MobileAPIView):
             if language not in {"ru", "kk", "en"}:
                 return error_response(400, "VALIDATION_ERROR", "Неизвестный язык", "language")
             query = query.filter(language=language)
-        result, error = page(request, query)
+        result, error = page(request, query, scope=f"reviews:{partner_id}:{language or ''}")
         if error is not None:
             return error
         return Response({"data": [review_data(item, public=True) for item in result["items"]],
@@ -232,11 +266,13 @@ class MobileBookingRescheduleView(MobileAuthenticatedView):
         ids, old_specialist_id, duration = booking_identity(booking)
         if len(ids) != 1 or not duration:
             return error_response(409, "BOOKING_DETAILS_REQUIRED", "Для этой старой записи нет однозначных данных услуги")
-        service = Service.objects.filter(id=ids[0], partner_profile=partner, tenant_slug=booking.tenant_slug, is_active=True).first()
+        service = Service.objects.select_for_update().filter(id=ids[0], partner_profile=partner, tenant_slug=booking.tenant_slug, is_active=True).first()
         if not service:
             return error_response(409, "SERVICE_UNAVAILABLE", "Услуга недоступна")
         if group_booking_error([service]):
             return error_response(409, "SERVICE_UNAVAILABLE", "Формат услуги недоступен")
+        if service.price is None or service.price < 0:
+            return error_response(409, "PRICE_NOT_CONFIGURED", "У предложения нет корректной цены")
         if (bool(booking.group_session_id) != (service.service_type == "group")
                 or (booking.original_session_id and not booking.group_session_id)):
             return error_response(409, "BOOKING_MODE_CHANGED", "Изменился формат занятия")
@@ -254,6 +290,10 @@ class MobileBookingRescheduleView(MobileAuthenticatedView):
             if eligibility is not None:
                 return eligibility
         resource = record.resource if record and record.resource_id else None
+        if (bool(booking.table_id) != is_restaurant(partner)
+                or (not booking.table_id and resource_kind(service) != (resource.kind if resource else None))
+                or bool(booking.booking_pass_id) != service.is_pass):
+            return error_response(409, "BOOKING_MODE_CHANGED", "Изменился формат услуги")
         if booking.table_id or resource:
             if "specialist_id" in data:
                 return error_response(400, "SPECIALIST_NOT_SUPPORTED", "Для столика или объекта специалист не выбирается")
@@ -425,7 +465,7 @@ class MobileNotificationsView(MobileAuthenticatedView):
                                OpenApiParameter("cursor", str)])
     def get(self, request):
         query = self.customer.notifications.all()
-        result, error = page(request, query)
+        result, error = page(request, query, scope=f"notifications:{self.customer.pk}")
         if error is not None:
             return error
         return Response({"data": [{"id": item.id, "type": item.type, "booking_id": item.booking_id,
@@ -496,6 +536,9 @@ class MobilePhoneChangeRequestView(MobileAuthenticatedView):
         challenge, error = send_challenge(phone, purpose="phone_change", customer=self.customer, session_id=self.mobile_session.token_id)
         if error:
             return challenge_error(error)
+        PhoneChallenge.objects.filter(customer=self.customer, purpose="phone_change", consumed_at__isnull=True).exclude(
+            pk=challenge.pk,
+        ).update(consumed_at=timezone.now())
         from django.conf import settings
         return Response({"message": "Development challenge created" if settings.MOBILE_OTP_MODE == "test" else "Code sent",
                          "delivery_mode": settings.MOBILE_OTP_MODE, "expires_in": settings.MOBILE_OTP_TTL_SECONDS,
@@ -510,7 +553,7 @@ class PhoneChangeResponseSerializer(serializers.Serializer):
 class MobilePhoneChangeConfirmView(MobileAuthenticatedView):
     throttle_scope = "mobile_otp_verify"
     @extend_schema(tags=["3. Профиль клиента"], auth=[{"MobileBearer": []}], request=VerifyCodeRequestSerializer,
-                   responses={200: PhoneChangeResponseSerializer, 400: None, 401: None, 409: None})
+                   responses={200: PhoneChangeResponseSerializer, 400: None, 401: None, 409: None, 429: None, 503: None})
     def post(self, request):
         phone = normalize_ru_phone(str(request.data.get("phone") or ""))
         code = str(request.data.get("code") or "")

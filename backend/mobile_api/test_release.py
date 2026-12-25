@@ -296,7 +296,13 @@ class SubscriptionReadbackTests(AccountFixture):
     def test_absent_active_expired_paused_and_inclusive_expiry(self):
         url = "/api/v1/mobile/subscriptions/current/"
         self.assertEqual(self.client.get(url).status_code, 401)
-        self.assertEqual(self.client.get(url, **self.headers).data["status"], "absent")
+        absent = self.client.get(url, **self.headers).data
+        self.assertEqual(absent["status"], "absent")
+        for field in ("id", "plan_name", "expires_on"):
+            self.assertIsNone(absent[field])
+        self.assertFalse(absent["is_active"])
+        self.assertFalse(absent["checkout_available"])
+        self.assertTrue(absent["quote_required"])
         item = CustomerSubscription.objects.create(customer=self.customer, expires_at=timezone.localdate())
         response = self.client.get(url, **self.headers)
         self.assertTrue(response.data["is_active"])
@@ -327,6 +333,19 @@ class DeletionReconciliationTests(AccountFixture):
     request_url = "/api/v1/mobile/users/me/deletion-request/"
     status_url = "/api/v1/mobile/auth/deletion-status/"
 
+    @override_settings(CORS_ALLOWED_ORIGINS=["https://app.example.org"])
+    def test_web_preflight_allows_receipt_and_exposes_error_trace_only_to_allowed_origin(self):
+        url = "/api/v1/mobile/users/me/"
+        headers = {"HTTP_ACCESS_CONTROL_REQUEST_METHOD": "DELETE",
+                   "HTTP_ACCESS_CONTROL_REQUEST_HEADERS": "authorization,x-deletion-receipt"}
+        allowed = self.client.options(url, HTTP_ORIGIN="https://app.example.org", **headers)
+        self.assertEqual(allowed["Access-Control-Allow-Origin"], "https://app.example.org")
+        self.assertIn("x-deletion-receipt", allowed["Access-Control-Allow-Headers"].lower())
+        config = self.client.get("/api/v1/mobile/config/", HTTP_ORIGIN="https://app.example.org")
+        self.assertIn("X-Correlation-ID", config["Access-Control-Expose-Headers"])
+        denied = self.client.options(url, HTTP_ORIGIN="https://other.example.org", **headers)
+        self.assertNotIn("Access-Control-Allow-Origin", denied.headers)
+
     def prepare(self):
         response = self.client.post(self.request_url, {}, format="json", **self.headers)
         self.assertEqual(response.status_code, 201)
@@ -337,6 +356,7 @@ class DeletionReconciliationTests(AccountFixture):
         return self.client.post(self.status_url, {"receipt": receipt}, format="json")
 
     def test_receipt_confirms_deletion_without_the_revoked_session(self):
+        second_device = issue_tokens(self.customer)
         receipt = self.prepare()
         stored = MobileDeletionReceipt.objects.get()
         self.assertNotIn(receipt.split(".")[1], stored.secret_hash)
@@ -351,6 +371,11 @@ class DeletionReconciliationTests(AccountFixture):
         self.assertEqual(result["Cache-Control"], "no-store")
         self.assertEqual(self.status(receipt).data, result.data)
         self.assertEqual(self.client.get("/api/v1/mobile/users/me/", **self.headers).status_code, 401)
+        self.assertEqual(self.client.delete("/api/v1/mobile/users/me/", **self.headers).status_code, 401)
+        other = self.client.get("/api/v1/mobile/users/me/", HTTP_AUTHORIZATION=f"Bearer {second_device['access_token']}")
+        self.assertEqual(other.status_code, 401)
+        refresh = self.client.post("/api/v1/mobile/auth/refresh/", {"refresh_token": second_device["refresh_token"]}, format="json")
+        self.assertEqual(refresh.status_code, 401)
         stored.refresh_from_db()
         self.assertIsNone(stored.customer_id)
         self.assertIsNone(stored.session_id)

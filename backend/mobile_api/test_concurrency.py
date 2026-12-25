@@ -8,11 +8,13 @@ import uuid
 from django.contrib.auth.models import User
 from django.db import close_old_connections, connection
 from django.test import TransactionTestCase, override_settings
+from django.utils import timezone
 from rest_framework.test import APIClient
 
+from common_api.models import PartnerProfile
 from partner_api.models import Booking
 from partner_api.test_lifecycle import LifecycleFixture
-from .models import CustomerProfile, MobileNotification, MobilePushDelivery, MobilePushDevice, MobileRefreshSession
+from .models import BookingReview, CustomerProfile, MobileNotification, MobilePushDelivery, MobilePushDevice, MobileRefreshSession
 from .push import deliver_pending
 from .views import issue_tokens
 
@@ -114,6 +116,99 @@ class MobileConcurrencyTests(LifecycleFixture, TransactionTestCase):
         self.assertEqual(sorted(status for status, _ in results), [200, 201])
         self.assertEqual(results[0][1], results[1][1])
         self.assertEqual(Booking.objects.filter(status="booked").count(), 2)
+
+
+@skipUnless(connection.vendor == "postgresql", "Concurrency requires PostgreSQL row locks")
+class AccountConcurrencyTests(TransactionTestCase):
+    def setUp(self):
+        self.customer = CustomerProfile.objects.create(
+            user=User.objects.create_user(username="account-race", first_name="Клиент"), phone="+77000002100",
+        )
+        self.devices = []
+        for _ in range(2):
+            client = APIClient()
+            client.credentials(HTTP_AUTHORIZATION=f"Bearer {issue_tokens(self.customer)['access_token']}")
+            self.devices.append(client)
+
+    def race(self, action):
+        barrier = Barrier(2)
+
+        def run(index):
+            close_old_connections()
+            try:
+                barrier.wait(timeout=10)
+                return action(self.devices[index], index)
+            finally:
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            return list(executor.map(run, range(2), timeout=30))
+
+    @override_settings(MOBILE_OTP_MODE="test", MOBILE_OTP_ALLOW_TEST_MODE=True)
+    def test_simultaneous_confirmation_creates_one_customer(self):
+        phone = "+77000002101"
+        sent = APIClient().post("/api/v1/mobile/auth/send-code/", {"phone": phone}, format="json")
+        self.assertEqual(sent.status_code, 200)
+        results = self.race(lambda client, _: client.post(
+            "/api/v1/mobile/auth/verify-code/", {"phone": phone, "code": "11111"}, format="json",
+        ))
+        self.assertCountEqual([r.status_code for r in results], [200, 401])
+        self.assertEqual(CustomerProfile.objects.filter(phone=phone).count(), 1)
+
+    def test_children_at_limit_are_not_silently_replaced(self):
+        url = "/api/v1/mobile/users/me/"
+        birthday = timezone.localdate() - timedelta(days=1000)
+        child = self.customer.children.create(name="Анна", date_of_birth=birthday)
+        revision = self.devices[0].get(url).data["revision"]
+        results = self.race(lambda client, i: client.patch(url, {
+            "revision": revision, "children": [
+                {"id": child.pk, "name": child.name, "date_of_birth": birthday.isoformat()},
+                {"name": ["Алия", "Амир"][i], "date_of_birth": birthday.isoformat()},
+            ],
+        }, format="json"))
+        self.assertCountEqual([r.status_code for r in results], [200, 409])
+        self.assertEqual(next(r for r in results if r.status_code == 409).data["error"]["code"], "STALE_PROFILE")
+        saved = self.devices[0].get(url).data
+        self.assertEqual(saved, next(r.data for r in results if r.status_code == 200))
+        self.assertEqual(saved["children"][0]["id"], child.pk)
+        self.assertEqual(len(saved["children"]), 2)
+
+    def test_concurrent_clear_cannot_erase_new_favorite(self):
+        first, second = [PartnerProfile.objects.create(user=User.objects.create_user(username=f"venue-{i}"), phone="")
+                         for i in range(2)]
+        url = "/api/v1/mobile/favorites/"
+        self.devices[0].put(f"{url}{first.pk}/")
+        revision = self.devices[0].get(url).data["revision"]
+        clear, add = self.race(lambda client, i: client.delete(f"{url}?revision={revision}") if i == 0
+                               else client.put(f"{url}{second.pk}/"))
+        self.assertEqual(add.status_code, 200)
+        self.assertIn(clear.status_code, (204, 409))
+        expected = [second.pk] if clear.status_code == 204 else [second.pk, first.pk]
+        for client in self.devices:
+            result = client.get(url).data
+            self.assertEqual(result["total"], len(expected))
+            self.assertEqual([row["id"] for row in result["data"]], expected)
+
+    def test_concurrent_reviews_do_not_overwrite_first_submission(self):
+        partner = PartnerProfile.objects.create(user=User.objects.create_user(username="review-venue"), phone="")
+        booking = Booking.objects.create(tenant_slug="public", partner_profile=partner, client_phone=self.customer.phone,
+                                         service_name="Визит", starts_at=timezone.now() - timedelta(days=1), status="completed")
+        url = f"/api/v1/mobile/bookings/{booking.pk}/review/"
+        results = self.race(lambda client, i: client.post(url, {"rating": i + 3}, format="json"))
+        self.assertCountEqual([r.status_code for r in results], [201, 409])
+        winner = next(r.data for r in results if r.status_code == 201)
+        self.assertEqual(BookingReview.objects.get(booking=booking).rating, winner["rating"])
+        self.assertEqual(self.devices[1].get(url).data, winner)
+
+    def test_concurrent_preference_changes_preserve_both_fields(self):
+        url = "/api/v1/mobile/notifications/preferences/"
+        results = self.race(lambda client, i: client.patch(url, [{"delivery_enabled": False}, {"offers_enabled": True}][i],
+                                                          format="json"))
+        self.assertEqual([r.status_code for r in results], [200, 200])
+        prefs = self.devices[0].get(url).data
+        self.assertFalse(prefs["delivery_enabled"])
+        self.assertTrue(prefs["offers_enabled"])
+        self.assertTrue(prefs["bookings_enabled"])
 
 
 @skipUnless(connection.vendor == "postgresql", "Concurrency requires PostgreSQL row locks")

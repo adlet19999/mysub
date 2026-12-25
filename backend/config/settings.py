@@ -200,8 +200,8 @@ CORS_ALLOWED_ORIGINS = _env_to_list(
     f"{os.getenv('FRONTEND_ORIGIN', 'http://localhost:3000')},http://127.0.0.1:3000",
 )
 
-CORS_ALLOW_HEADERS = (*default_headers, 'x-tenant', 'x-partner-email', 'x-partner-category')
-CORS_EXPOSE_HEADERS = ('Retry-After',)
+CORS_ALLOW_HEADERS = (*default_headers, 'x-tenant', 'x-partner-email', 'x-partner-category', 'x-deletion-receipt')
+CORS_EXPOSE_HEADERS = ('Retry-After', 'X-Correlation-ID')
 
 FRONTEND_PARTNER_BASE_URL = os.getenv('FRONTEND_PARTNER_BASE_URL', 'http://localhost:3000')
 

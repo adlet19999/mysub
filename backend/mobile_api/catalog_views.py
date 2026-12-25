@@ -11,8 +11,9 @@ from partner_api.models import GroupSession, Service, Specialist
 from partner_api.intervals import slot_interval, slot_error
 from partner_api.restaurant import is_restaurant
 from partner_api.views import CLOSED_BOOKING_STATUSES, booking_schedule_error, has_booking_overlap
-from .catalog_contract import category_code, booking_category, resource_data, resource_error
+from .catalog_contract import category_code, resource_data, resource_error, resource_kind
 from .models import BookingResource, MobileBookingRequest
+from .otp import delivery_mode
 from .serializers import AvailabilityResponseSerializer, MobileBookingSerializer, ResourceSerializer
 from .views import (
     MobileAPIView, MobileAuthenticatedView, MobileCatalogSpecialistAvailabilityView,
@@ -51,11 +52,15 @@ class MobileResourcesView(MobileAPIView):
     @extend_schema(tags=["4. Каталог и запись"], responses={200: ResourceListSerializer},
                    parameters=[OpenApiParameter("service_id", int)])
     def get(self, request, partner_id):
-        if not active_catalog_partners().filter(id=partner_id).exists():
+        partner = active_catalog_partners().filter(id=partner_id).first()
+        if not partner:
             return error_response(404, "PARTNER_NOT_FOUND", "Партнёр не найден")
+        if is_restaurant(partner):
+            return Response({"data": [], "is_complete": True})
         query = BookingResource.objects.filter(partner_id=partner_id, is_active=True,
                                                services__partner_profile_id=partner_id,
                                                services__tenant_slug="public", services__is_active=True).distinct()
+        service_id = None
         if request.query_params.get("service_id"):
             try:
                 service_id = int(request.query_params["service_id"])
@@ -63,7 +68,9 @@ class MobileResourcesView(MobileAPIView):
                 return error_response(400, "VALIDATION_ERROR", "Некорректная услуга", "service_id")
             query = query.filter(services__id=service_id, services__partner_profile_id=partner_id,
                                  services__tenant_slug="public", services__is_active=True)
-        return Response({"data": [resource_data(item) for item in query.order_by("id")], "is_complete": True})
+        rows = (resource_data(item) for item in query.order_by("id"))
+        return Response({"data": [row for row in rows if row["service_ids"] and
+                                  (service_id is None or service_id in row["service_ids"])], "is_complete": True})
 
 
 class GroupSessionSerializer(serializers.Serializer):
@@ -104,6 +111,7 @@ class MobileGroupSessionsView(MobileAPIView):
         sessions = GroupSession.objects.filter(group__partner_profile=partner, group__service=service,
                                               group__tenant_slug="public", status="scheduled",
                                               group__specialist__is_active=True,
+                                              group__specialist__partner_profile=partner,
                                               group__specialist__tenant_slug="public",
                                               group__specialist__capabilities__service=service,
                                               starts_at__gt=timezone.now(),
@@ -113,6 +121,7 @@ class MobileGroupSessionsView(MobileAPIView):
         for item in sessions.order_by("starts_at", "id"):
             occupied = item.bookings.alias(normalized_status=Lower(Trim("status"))).exclude(normalized_status__in=released).count()
             bookable = (occupied < item.group.capacity and item.group.duration_minutes > 0 and item.base_price >= 0
+                        and (not service.is_pass or (item.group.price >= 0 and service.pass_price_mode == item.group.price_mode))
                         and service.price is not None and service.price >= 0 and service.duration_minutes > 0
                         and slot_error([service], item.starts_at, default=30) is None
                         and booking_schedule_error(item.group.specialist, item.starts_at, item.group.duration_minutes) is None
@@ -142,14 +151,15 @@ def service_availability(request, partner):
     allocations = {}
     day_start = timezone.make_aware(datetime.combine(requested_date, time.min))
     interval = slot_interval([service], default=30)
-    if booking_category(service) in {"photo_studio", "recreation"}:
+    kind = resource_kind(service)
+    if kind:
         try:
             guests = int(request.query_params.get("party_size", "1"))
         except ValueError:
             return error_response(400, "VALIDATION_ERROR", "Количество гостей должно быть числом", "party_size")
         if not 1 <= guests <= 1000:
             return error_response(400, "VALIDATION_ERROR", "Количество гостей должно быть от 1 до 1000", "party_size")
-        resources = service.mobile_resources.filter(partner=partner, is_active=True, capacity__gte=guests)
+        resources = service.mobile_resources.filter(partner=partner, kind=kind, is_active=True, capacity__gte=guests)
         for resource in resources:
             for minute in range(0, 1440 - service.duration_minutes + 1, interval):
                 start = day_start + timedelta(minutes=minute)
@@ -210,7 +220,7 @@ class MobileConfigView(MobileAPIView):
         return Response({"currency": "KZT", "time_zone": timezone.get_current_timezone_name(),
                          "profile_required_fields": ["name", "city_id"], "avatar_max_bytes": 5242880,
                          "max_children": 2,
-                         "phone_auth": {"delivery_mode": settings.MOBILE_OTP_MODE,
+                         "phone_auth": {"delivery_mode": delivery_mode(),
                                         "code_length": settings.MOBILE_OTP_LENGTH,
                                         "expires_in": settings.MOBILE_OTP_TTL_SECONDS,
                                         "retry_after": settings.MOBILE_OTP_RESEND_SECONDS},

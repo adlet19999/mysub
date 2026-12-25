@@ -46,7 +46,7 @@ from partner_api.restaurant import create_restaurant_booking, is_restaurant, res
 
 from .models import CustomerChild, CustomerProfile, MobileRefreshSession, MobileBookingRecord, MobileBookingRequest
 from .booking_contract import booking_end, booking_identity, booking_revision, owned_bookings, status_group
-from .catalog_contract import category_code, booking_category, filter_category, partner_rating, resource_data, resource_error
+from .catalog_contract import category_code, booking_category, filter_category, partner_rating, resource_data, resource_error, resource_kind
 from .models import BookingResource
 from common_api.models import BusinessCategory
 from types import SimpleNamespace
@@ -244,6 +244,7 @@ def serialize_catalog_partner(partner, request):
 
 def serialize_catalog_service(service, request):
     partner = service.partner_profile
+    kind = None if is_restaurant(partner) else resource_kind(service)
     return {
         "id": service.id,
         "partner_id": partner.id,
@@ -258,14 +259,14 @@ def serialize_catalog_service(service, request):
         "description": service.description or "",
         "duration_minutes": 120 if is_restaurant(partner) else service.duration_minutes or 60,
         "slot_interval_minutes": service.slot_interval_minutes or 30,
-        "booking_mode": "table" if is_restaurant(partner) else ("resource" if booking_category(service) in {"photo_studio", "recreation"} else "specialist"),
+        "booking_mode": "table" if is_restaurant(partner) else ("resource" if kind else "specialist"),
         "price": str(service.price) if service.price is not None else None,
         "service_type": service.service_type,
         "is_pass": service.is_pass,
         "visit_count": service.visit_count,
         "pass_price_mode": service.pass_price_mode,
         "image_url": catalog_public_url(request, service.image_url),
-        "resource_ids": list(service.mobile_resources.filter(partner=partner, is_active=True).values_list("id", flat=True)),
+        "resource_ids": list(service.mobile_resources.filter(partner=partner, kind=kind, is_active=True).order_by("id").values_list("id", flat=True)) if kind else [],
         "audience": (service.details or {}).get("audience"),
         "min_age": (service.details or {}).get("min_age"),
         "max_age": (service.details or {}).get("max_age"),
@@ -277,7 +278,10 @@ def serialize_catalog_service(service, request):
 
 
 def serialize_catalog_specialist(specialist, request):
-    capabilities = [capability for capability in specialist.capabilities.all() if capability.service.is_active]
+    capabilities = [capability for capability in specialist.capabilities.all()
+                    if capability.service.tenant_slug == "public"
+                    and capability.service.partner_profile_id == specialist.partner_profile_id
+                    and not resource_kind(capability.service) and catalog_service_visible(capability.service)]
     return {
         "id": specialist.id,
         "full_name": specialist.full_name,
@@ -292,8 +296,8 @@ def active_catalog_partners():
     return PartnerProfile.objects.select_related("user").filter(user_type="partner", user__is_active=True)
 
 def catalog_service_visible(service):
-    if is_restaurant(service.partner_profile) and service.is_pass:
-        return False
+    if is_restaurant(service.partner_profile) or resource_kind(service):
+        return service.is_active and service.service_type == "individual" and not service.is_pass
     return not group_booking_error([service])
 
 
@@ -659,14 +663,17 @@ class MobileCatalogPartnerSpecialistsView(MobileAPIView):
             partner_profile=partner,
             is_active=True,
             capabilities__service__is_active=True,
-        ).prefetch_related("capabilities__service")
+        ).prefetch_related("capabilities__service__category", "capabilities__service__partner_profile")
         service_id = request.query_params.get("service_id")
         if service_id:
             try:
-                items = items.filter(capabilities__service_id=int(service_id))
+                service_id = int(service_id)
+                items = items.filter(capabilities__service_id=service_id)
             except ValueError:
                 return error_response(400, "VALIDATION_ERROR", "service_id должен быть числом", "service_id")
-        return Response({"data": [serialize_catalog_specialist(item, request) for item in items.distinct().order_by("full_name", "id")]})
+        rows = (serialize_catalog_specialist(item, request) for item in items.distinct().order_by("full_name", "id"))
+        return Response({"data": [row for row in rows if row["service_ids"] and
+                                  (service_id in (None, "") or service_id in row["service_ids"])]})
 
 
 class MobileCatalogSpecialistAvailabilityView(MobileAPIView):
@@ -710,7 +717,7 @@ class MobileCatalogSpecialistAvailabilityView(MobileAPIView):
         ).first()
         if service is None or not specialist.capabilities.filter(service_id=service.id).exists():
             return error_response(404, "SERVICE_UNAVAILABLE", "Услуга недоступна у выбранного специалиста", "service_id")
-        if not catalog_service_visible(service):
+        if is_restaurant(partner) or resource_kind(service) or not catalog_service_visible(service):
             return error_response(404, "SERVICE_UNAVAILABLE", "Формат услуги недоступен", "service_id")
         if service.service_type == "group" and (service.details or {}).get("require_occurrence"):
             return error_response(400, "CLASS_REQUIRED", "Используйте group-sessions для выбора существующего занятия", "service_id")
@@ -957,7 +964,8 @@ class MobileBookingsView(MobileAuthenticatedView):
             if is_restaurant(partner):
                 if attendee_context.get("type", "self") != "self":
                     return error_response(400, "ATTENDEE_NOT_SUPPORTED", "Бронь столика оформляется на владельца аккаунта; гостей укажите в party_size", "attendee")
-                service = Service.objects.filter(id=service_id, tenant_slug="public", partner_profile=partner, is_active=True).first()
+                service = Service.objects.select_for_update().filter(id=service_id, tenant_slug="public", partner_profile=partner,
+                                                                     is_active=True, service_type="individual", is_pass=False).first()
                 if service is None:
                     return error_response(404, "SERVICE_NOT_FOUND", "Предложение не найдено")
                 if service.price is None or service.price < 0:
@@ -1011,7 +1019,7 @@ class MobileBookingsView(MobileAuthenticatedView):
                 resource = BookingResource.objects.select_for_update().filter(id=request.data.get("resource_id"), partner=partner, services=service, is_active=True).first()
                 if not resource:
                     return error_response(404, "RESOURCE_NOT_FOUND", "Выберите доступный зал или объект", "resource_id")
-                if resource.kind != ("hall" if mode == "photo_studio" else "unit"):
+                if resource.kind != resource_kind(service):
                     return error_response(400, "RESOURCE_TYPE_MISMATCH", "Неверный тип ресурса", "resource_id")
                 guests = request.data.get("party_size", 1)
                 if party_size_error(guests) or guests > resource.capacity:
@@ -1074,7 +1082,8 @@ class MobileBookingsView(MobileAuthenticatedView):
                     id=request.data["group_session_id"], group__partner_profile=partner, group__service=service,
                     group__specialist=specialist, group__tenant_slug="public", starts_at=starts_at, status="scheduled",
                 ).first()
-                if not session or service.service_type != "group":
+                if (not session or service.service_type != "group" or session.group.duration_minutes <= 0
+                        or session.base_price < 0 or (service.is_pass and session.group.price < 0)):
                     return error_response(409, "CLASS_NOT_SCHEDULED", "Занятие недоступно", "group_session_id")
                 service = copy(service)
                 service.duration_minutes = session.group.duration_minutes
@@ -1230,6 +1239,7 @@ class MobileBookingCancelView(MobileAuthenticatedView):
         auth=[{"MobileBearer": []}],
         summary="Отменить мою запись",
         request=None,
+        parameters=[OpenApiParameter("revision", str, description="Версия подтверждаемой записи; устаревшая версия — 409 STALE_BOOKING.")],
         description="Отменяет будущую активную запись авторизованного клиента. Повторный вызов для уже отменённой записи безопасен и возвращает её текущее состояние.",
         responses={200: MobileBookingSerializer, 401: None, 404: None, 409: None},
     )
@@ -1247,6 +1257,8 @@ class MobileBookingCancelView(MobileAuthenticatedView):
             status = (booking.status or "").strip().lower()
             if status in {"cancelled", "canceled", "отменен", "отменена"}:
                 return Response(serialize_mobile_booking(booking))
+            if "revision" in request.query_params and request.query_params["revision"] != booking_revision(booking):
+                return error_response(409, "STALE_BOOKING", "Запись изменилась; перечитайте её", "revision")
             if status in CLOSED_BOOKING_STATUSES:
                 return error_response(409, "BOOKING_CANNOT_BE_CANCELLED", "Эту запись уже нельзя отменить")
             if not is_mobile_booking_cancellable(booking):
@@ -1585,12 +1597,15 @@ class MobileCurrentUserAvatarView(MobileAuthenticatedView):
     @extend_schema(
         tags=['3. Профиль клиента'],
         summary='Загрузить или заменить фотографию клиента',
-        description='Передайте файл в поле `file` как `multipart/form-data`. Допускаются изображения до 5 MB; сервер уменьшает их и сохраняет в WebP.',
+        description='Передайте file до 5242880 байт и необязательную revision профиля. При конфликте 409 STALE_PROFILE, без версии — последняя запись побеждает.',
         auth=[{'MobileBearer': []}],
         request=AvatarUploadRequestSerializer,
-        responses={200: AvatarUploadResponseSerializer, 400: None, 401: None, 413: None, 415: None},
+        responses={200: AvatarUploadResponseSerializer, 400: None, 401: None, 409: None, 413: None, 415: None},
     )
     def post(self, request):
+        self.customer.user.refresh_from_db()
+        if "revision" in request.data and request.data["revision"] != serialize_customer(self.customer, request)["revision"]:
+            return error_response(409, "STALE_PROFILE", "Профиль изменился; перечитайте его", "revision")
         uploaded_file = request.FILES.get("file")
         if not uploaded_file:
             return error_response(400, "VALIDATION_ERROR", "Передайте изображение в поле file", "file")
@@ -1609,7 +1624,8 @@ class MobileCurrentUserAvatarView(MobileAuthenticatedView):
             delete_stored_avatar(avatar_url)
             raise
         transaction.on_commit(lambda: delete_stored_avatar(previous_avatar_url))
-        return Response({"avatar_url": request.build_absolute_uri(avatar_url)})
+        profile = serialize_customer(self.customer, request)
+        return Response({"avatar_url": profile["avatar_url"], "revision": profile["revision"]})
 
 
 class MobileAvatarImageView(MobileAPIView):

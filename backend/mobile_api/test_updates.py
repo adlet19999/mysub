@@ -70,6 +70,20 @@ class PhoneFlowTests(TestCase):
         self.assertEqual(self.send().status_code, 503)
         self.assertFalse(PhoneChallenge.objects.exists())
 
+    def test_config_and_dispatch_agree_when_delivery_not_allowed(self):
+        for mode in ("provider", "test"):
+            with self.settings(MOBILE_OTP_MODE=mode, MOBILE_SMS_SENDER="", DEBUG=False, MOBILE_OTP_ALLOW_TEST_MODE=False):
+                config = self.client.get("/api/v1/mobile/config/").data
+                self.assertEqual(config["phone_auth"]["delivery_mode"], "disabled")
+                self.assertEqual(self.send().status_code, 503)
+
+    def test_mode_mismatch_revokes_pending_code_even_after_switch_back(self):
+        self.send()
+        with self.settings(MOBILE_OTP_MODE="provider", MOBILE_SMS_SENDER="synthetic.sender"):
+            self.assertEqual(self.verify().data["error"]["code"], "OTP_REVOKED")
+        self.assertEqual(self.verify().data["error"]["code"], "OTP_USED")
+        self.assertFalse(CustomerProfile.objects.exists())
+
     def test_logout_revokes_access_and_refresh(self):
         self.send()
         response = self.verify()
@@ -250,7 +264,9 @@ class Apk7CatalogueTests(TestCase):
                         self.assertIn(payload["resource_id"], slot["resource_ids"])
                     if row["category"] == "carwash":
                         payload["vehicle"] = {"model": "Test", "registration_plate": "test"}
-                    if row["category"] == "courses":
+                    if "visit_count" in row:
+                        payload["visits"] = [result["date"] + f"T{hour}:00:00+05:00" for hour in (10, 12, 14)]
+                    elif row["category"] == "courses":
                         child = customer.children.create(name="Тест", date_of_birth=timezone.localdate() - timedelta(days=3000))
                         payload["attendee"] = {"type": "child", "child_id": child.id}
                 quote = client.post(root + "bookings/quote/", payload, format="json", **headers)
@@ -260,7 +276,12 @@ class Apk7CatalogueTests(TestCase):
                 self.assertEqual(booking.status_code, 201, booking.data)
                 lookup = client.get(root + f"bookings/requests/{payload['request_id']}/", **headers)
                 self.assertEqual(booking.data, lookup.data)
-                self.assertEqual(client.get(root + "bookings/", **headers).data["data"], [booking.data])
+                saved = client.get(root + "bookings/", **headers).data["data"]
+                self.assertIn(booking.data, saved)
+                self.assertEqual(len(saved), row.get("visit_count", 1))
+                if "visit_count" in row:
+                    self.assertEqual([v["base_price"] for v in booking.data["booking_pass"]["visits"]],
+                                     ["3333.34", "3333.33", "3333.33"])
 
 
 class BookingContractTests(TestCase):
@@ -327,6 +348,48 @@ class BookingContractTests(TestCase):
         booking = history.data["data"][0]
         self.assertEqual(booking["status_group"], "unknown")
         self.assertFalse(booking["is_cancellable"])
+
+    def test_stale_clear_and_remove_do_not_erase_an_undo(self):
+        root = "/api/v1/mobile/favorites/"
+        url = f"{root}{self.partner.pk}/"
+        self.client.put(url, **self.headers)
+        before = self.client.get(root, **self.headers).data["revision"]
+        self.assertEqual(self.client.delete(f"{url}?revision={before}", **self.headers).status_code, 204)
+        self.client.put(url, **self.headers)
+        for endpoint in (root, url):
+            stale = self.client.delete(f"{endpoint}?revision={before}", **self.headers)
+            self.assertEqual(stale.status_code, 409)
+            self.assertEqual(stale.data["error"]["code"], "STALE_FAVORITES")
+        self.assertEqual(self.client.get(root, **self.headers).data["total"], 1)
+
+    def test_cancel_with_old_revision_cannot_cancel_moved_booking(self):
+        original = self.create().data
+        url = f"/api/v1/mobile/bookings/{original['id']}/"
+        move = {"revision": original["revision"], "starts_at": (self.starts_at + timedelta(hours=2)).isoformat(),
+                "request_id": str(uuid.uuid4())}
+        moved = self.client.post(url + "reschedule/", move, format="json", **self.headers)
+        self.assertEqual(moved.status_code, 200)
+        stale = self.client.post(url + "cancel/?revision=" + original["revision"], **self.headers)
+        self.assertEqual(stale.data["error"]["code"], "STALE_BOOKING")
+        self.assertEqual(Booking.objects.get().status, "booked")
+        for _ in range(2):
+            response = self.client.post(url + "cancel/?revision=" + moved.data["revision"], **self.headers)
+            self.assertEqual(response.data["status_group"], "cancelled")
+
+    def test_missing_price_or_new_resource_mode_cannot_change_existing_visit(self):
+        original = self.create().data
+        url = f"/api/v1/mobile/bookings/{original['id']}/reschedule/"
+        move = {"revision": original["revision"], "starts_at": (self.starts_at + timedelta(hours=2)).isoformat(),
+                "request_id": str(uuid.uuid4())}
+        self.service.price = None
+        self.service.save()
+        self.assertEqual(self.client.post(url, move, format="json", **self.headers).data["error"]["code"], "PRICE_NOT_CONFIGURED")
+        self.service.price = "5000.00"
+        self.service.save()
+        self.service.category.name = "Фотостудии"
+        self.service.category.save()
+        self.assertEqual(self.client.post(url, move, format="json", **self.headers).data["error"]["code"], "BOOKING_MODE_CHANGED")
+        self.assertEqual(Booking.objects.get().starts_at, self.starts_at)
 
     def test_favorite_repeats_and_clear_all(self):
         url = f"/api/v1/mobile/favorites/{self.partner.id}/"
@@ -409,6 +472,29 @@ class BookingContractTests(TestCase):
             self.assertEqual(row["booking_group"]["id"], response.data["booking_group"]["id"])
             self.assertCountEqual([entry["id"] for entry in row["booking_group"]["entries"]], [r["id"] for r in rows])
 
+    def test_history_totals_count_group_once_and_exclude_cancelled_and_no_show(self):
+        entries = [{"service_id": self.service.pk, "specialist_id": self.specialist.pk,
+                    "starts_at": (self.starts_at + timedelta(hours=i)).isoformat()} for i in range(2)]
+        batch = self.create({"partner_id": self.partner.pk, "request_id": str(uuid.uuid4()), "entries": entries})
+        self.assertEqual(batch.status_code, 201, batch.data)
+        Booking.objects.update(status="completed", discount_amount="10.25", final_price="4989.75")
+        for i, status in enumerate(("cancelled", "no_show"), start=2):
+            extra = self.create({**self.payload, "request_id": str(uuid.uuid4()),
+                                 "starts_at": (self.starts_at + timedelta(hours=i)).isoformat()})
+            Booking.objects.filter(pk=extra.data["id"]).update(status=status, discount_amount="100.00")
+        root = "/api/v1/mobile/bookings/"
+        self.assertEqual(self.client.get(root, **self.headers).data["total"], 4)
+        stats = self.client.get(root + "statistics/", {"month": self.starts_at.strftime("%Y-%m")}, **self.headers).data
+        self.assertEqual(stats["selected_month"], {"completed_visits": 1, "completed_entries": 2,
+                                                   "savings": "20.50", "final_price_total": "9979.50"})
+        empty = self.client.get(root + "statistics/?month=2000-01", **self.headers).data
+        self.assertEqual(empty["selected_month"]["completed_visits"], 0)
+        self.assertEqual(empty["all_time"], stats["selected_month"])
+        Booking.objects.filter(status="completed").update(discount_amount="-1.00")
+        invalid = self.client.get(root + "statistics/", **self.headers)
+        self.assertEqual(invalid.status_code, 409)
+        self.assertEqual(invalid.data["error"]["code"], "INVALID_BOOKING_AMOUNTS")
+
     def test_invalid_second_medical_entry_rolls_back_everything(self):
         self.partner.business_category = "Медицинские центры"
         self.partner.save()
@@ -444,6 +530,24 @@ class BookingContractTests(TestCase):
         self.assertEqual(response.data["all_time"]["completed_visits"], 2)
         self.assertEqual(response.data["selected_month"]["completed_visits"], 1)
         self.assertEqual(response.data["selected_month"]["savings"], "50.00")
+
+    def test_resource_inventory_excludes_wrong_kind_and_specialists(self):
+        self.service.category.name = "Фотостудии"
+        self.service.category.save()
+        for kind in ("hall", "unit"):
+            resource = BookingResource.objects.create(partner=self.partner, name=kind, kind=kind, capacity=2,
+                                                      working_schedule=self.specialist.working_schedule)
+            resource.services.add(self.service)
+        hall = BookingResource.objects.get(kind="hall")
+        root = f"/api/v1/mobile/catalog/partners/{self.partner.pk}/"
+        params = {"service_id": self.service.pk, "date": self.starts_at.date().isoformat()}
+        self.assertEqual(self.client.get(root + "services/").data["data"][0]["resource_ids"], [hall.pk])
+        resources = self.client.get(root + "resources/", params).data["data"]
+        self.assertEqual([row["id"] for row in resources], [hall.pk])
+        self.assertEqual(self.client.get(root + "specialists/", params).data["data"], [])
+        allocations = self.client.get(root + "availability/", params).data["allocations"]
+        self.assertTrue(allocations)
+        self.assertTrue(all(row["resource_ids"] == [hall.pk] for row in allocations))
 
     def test_resource_is_owned_capacity_checked_and_reserved_exclusively(self):
         self.service.category.name = "Фотостудии"
@@ -494,6 +598,26 @@ class BookingContractTests(TestCase):
         self.client.post(f"/api/v1/mobile/bookings/{second_id}/cancel/", {}, format="json", **self.headers)
         self.assertEqual(Booking.objects.get(id=result.data["id"]).status, "booked")
 
+    def test_child_pass_checks_age_on_each_visit_without_partial_booking(self):
+        second = self.starts_at + timedelta(days=7)
+        birthday = timezone.localdate(second)
+        child = self.customer.children.create(name="Тест", date_of_birth=birthday.replace(year=birthday.year - 10,
+                                                                                       day=min(birthday.day, 28)))
+        self.service.is_pass = True
+        self.service.visit_count = 2
+        self.service.details = {"audience": "child", "max_age": 9}
+        self.service.save()
+        payload = {**self.payload, "attendee": {"type": "child", "child_id": child.pk},
+                   "visits": [self.starts_at.isoformat(), second.isoformat()]}
+        quote = self.client.post("/api/v1/mobile/bookings/quote/", payload, format="json", **self.headers)
+        self.assertEqual(quote.data["error"]["code"], "ATTENDEE_NOT_ELIGIBLE")
+        self.assertEqual(self.create(payload).data["error"]["code"], "ATTENDEE_NOT_ELIGIBLE")
+        self.assertFalse(Booking.objects.exists())
+        self.service.details["max_age"] = 10
+        self.service.save()
+        self.assertEqual(self.create(payload).status_code, 201)
+        self.assertEqual(Booking.objects.count(), 2)
+
     def test_transferred_pass_visit_does_not_expose_other_accounts_visits(self):
         self.service.is_pass, self.service.visit_count = True, 2
         self.service.save()
@@ -537,6 +661,20 @@ class BookingContractTests(TestCase):
         self.assertEqual(new_holder.status_code, 200, new_holder.data)
         self.assertNotEqual(new_holder.data["user"]["id"], str(self.customer.id))
 
+    @override_settings(MOBILE_OTP_MODE="test", MOBILE_OTP_ALLOW_TEST_MODE=True)
+    def test_new_phone_request_supersedes_older_target(self):
+        root = "/api/v1/mobile/users/me/phone/"
+        for number in ("+77000001007", "+77000001008"):
+            sent = self.client.post(root + "request/", {"phone": number}, format="json", **self.headers)
+            self.assertEqual(sent.status_code, 200)
+        old = self.client.post(root + "confirm/", {"phone": "+77000001007", "code": "11111"}, format="json", **self.headers)
+        self.assertEqual(old.status_code, 401)
+        self.customer.refresh_from_db()
+        self.assertEqual(self.customer.phone, "+77000001002")
+        for changed in (True, False):
+            actual = self.client.post(root + "confirm/", {"phone": "+77000001008", "code": "11111"}, format="json", **self.headers)
+            self.assertEqual(actual.data["changed"], changed)
+
     def test_foreign_account_cannot_read_cancel_move_review_or_replay(self):
         original = self.create()
         other_user = User.objects.create_user(username="other-mobile-contract", first_name="Другой")
@@ -567,6 +705,41 @@ class BookingContractTests(TestCase):
         self.assertNotIn("booking_id", public["data"][0])
         self.assertNotIn("customer_id", public["data"][0])
         self.assertEqual(self.client.get(url + "?limit=0").status_code, 400)
+
+    def test_review_pages_are_stable_for_ties_and_scoped_to_filter(self):
+        for index, language in enumerate(("ru", "kk", "ru")):
+            booking = self.create({**self.payload, "request_id": str(uuid.uuid4()),
+                                   "starts_at": (self.starts_at + timedelta(hours=index)).isoformat()})
+            Booking.objects.filter(pk=booking.data["id"]).update(status="completed")
+            BookingReview.objects.create(booking_id=booking.data["id"], customer=self.customer, language=language,
+                                         rating=index + 2, state="published")
+        BookingReview.objects.update(created_at=timezone.now())
+        url = f"/api/v1/mobile/catalog/partners/{self.partner.pk}/reviews/"
+        first = self.client.get(url, {"limit": 1, "language": "ru"}).data
+        self.assertEqual((first["total"], first["rating_count"], first["rating"]), (2, 3, 3))
+        self.assertEqual(first["data"][0]["rating"], 4)
+        second = self.client.get(url, {"cursor": first["next_cursor"], "language": "ru"}).data
+        self.assertEqual(second["data"][0]["rating"], 2)
+        self.assertIsNone(second["next_cursor"])
+        wrong = self.client.get(url, {"cursor": first["next_cursor"], "language": "kk"})
+        self.assertEqual(wrong.data["error"]["code"], "INVALID_CURSOR")
+
+    def test_notification_cursor_is_bound_to_account(self):
+        root = "/api/v1/mobile/notifications/"
+        for kind in ("booking.created", "future.event"):
+            MobileNotification.objects.create(customer=self.customer, type=kind)
+        MobileNotification.objects.update(created_at=timezone.now())
+        page = self.client.get(root, {"limit": 1}, **self.headers).data
+        self.assertEqual(page["data"][0]["type"], "future.event")
+        other = CustomerProfile.objects.create(user=User.objects.create_user(username="feed-other"), phone="+77000001011")
+        other_headers = {"HTTP_AUTHORIZATION": f"Bearer {issue_tokens(other)['access_token']}"}
+        invalid = self.client.get(root, {"cursor": page["next_cursor"]}, **other_headers)
+        self.assertEqual(invalid.data["error"]["code"], "INVALID_CURSOR")
+        second = self.client.get(root, {"cursor": page["next_cursor"]}, **self.headers).data
+        self.assertEqual(second["data"][0]["type"], "booking.created")
+        self.assertIsNone(second["next_cursor"])
+        self.assertEqual(self.client.post(root + "read-all/", **self.headers).data["unread_count"], 0)
+        self.assertEqual(self.client.get(root, **self.headers).data["total"], 2)
 
     def test_notifications_repeat_read_and_preferences_do_not_hide_feed(self):
         self.create()
@@ -629,6 +802,22 @@ class BookingContractTests(TestCase):
         response = self.client.patch("/api/v1/mobile/users/me/", {"children": [{"name": "Амир", "date_of_birth": birthday.isoformat()}]}, format="json", **self.headers)
         self.assertEqual(response.status_code, 422)
         self.assertEqual(self.client.patch("/api/v1/mobile/users/me/", {"phone": "+77000001111"}, format="json", **self.headers).status_code, 400)
+
+    def test_stale_avatar_upload_preserves_new_file_and_revision(self):
+        url = "/api/v1/mobile/users/me/"
+        with TemporaryDirectory() as directory, override_settings(MEDIA_ROOT=directory):
+            revision = self.client.get(url, **self.headers).data["revision"]
+            uploaded = self.client.post(url + "avatar/", {"file": image_upload(), "revision": revision},
+                                        format="multipart", **self.headers)
+            self.assertEqual(uploaded.status_code, 200)
+            stale = self.client.post(url + "avatar/", {"file": image_upload(), "revision": revision},
+                                     format="multipart", **self.headers)
+            self.assertEqual(stale.status_code, 409)
+            self.assertEqual(stale.data["error"]["code"], "STALE_PROFILE")
+            saved = self.client.get(url, **self.headers).data
+            self.assertEqual(saved["revision"], uploaded.data["revision"])
+            self.assertEqual(saved["avatar_url"], uploaded.data["avatar_url"])
+            self.assertEqual(len(list((Path(directory) / "customer_avatars").iterdir())), 1)
 
     def test_avatar_binary_delivery_and_failed_profile_patch_preserve_old_image(self):
         with TemporaryDirectory() as directory, override_settings(MEDIA_ROOT=directory):

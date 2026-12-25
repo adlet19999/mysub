@@ -107,10 +107,12 @@ class CustomerUpdateRequestSerializer(serializers.Serializer):
 
 class AvatarUploadRequestSerializer(serializers.Serializer):
     file = serializers.ImageField(help_text='Файл изображения до 5 MB')
+    revision = serializers.CharField(required=False, min_length=64, max_length=64)
 
 
 class AvatarUploadResponseSerializer(serializers.Serializer):
     avatar_url = serializers.URLField(help_text='Абсолютная ссылка на сохранённую фотографию')
+    revision = serializers.CharField(min_length=64, max_length=64)
 
 
 class CatalogPartnerSerializer(serializers.Serializer):

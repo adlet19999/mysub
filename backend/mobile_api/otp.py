@@ -19,10 +19,17 @@ class SMSDeliveryError(Exception):
     """SMS adapters return True on gateway acceptance or raise this on failure."""
 
 
+def delivery_mode():
+    if settings.MOBILE_OTP_MODE == "test" and (settings.DEBUG or settings.MOBILE_OTP_ALLOW_TEST_MODE):
+        return "test"
+    if settings.MOBILE_OTP_MODE == "provider" and settings.MOBILE_SMS_SENDER:
+        return "provider"
+    return "disabled"
+
+
 def send_challenge(phone, purpose="signin", customer=None, session_id=""):
-    mode = settings.MOBILE_OTP_MODE
-    test_allowed = settings.DEBUG or settings.MOBILE_OTP_ALLOW_TEST_MODE
-    if mode not in {"test", "provider"} or (mode == "test" and not test_allowed):
+    mode = delivery_mode()
+    if mode == "disabled":
         return None, (503, "SMS_NOT_CONFIGURED", "Доставка SMS не настроена")
     now = timezone.now()
     challenge, _ = PhoneChallenge.objects.select_for_update().get_or_create(
@@ -39,8 +46,6 @@ def send_challenge(phone, purpose="signin", customer=None, session_id=""):
     if len(code) != length or not code.isascii() or not code.isdigit():
         raise ImproperlyConfigured("Configured test OTP does not match MOBILE_OTP_LENGTH")
     if mode == "provider":
-        if not settings.MOBILE_SMS_SENDER:
-            return None, (503, "SMS_NOT_CONFIGURED", "Доставка SMS не настроена")
         try:
             sender = import_string(settings.MOBILE_SMS_SENDER)
         except (ImportError, AttributeError) as exc:
@@ -68,12 +73,15 @@ def send_challenge(phone, purpose="signin", customer=None, session_id=""):
 
 
 def verify_challenge(phone, code, purpose="signin", customer=None, session_id=""):
-    if settings.MOBILE_OTP_MODE not in {"test", "provider"} or (settings.MOBILE_OTP_MODE == "test" and not (settings.DEBUG or settings.MOBILE_OTP_ALLOW_TEST_MODE)):
+    mode = delivery_mode()
+    if mode == "disabled":
         return None, (503, "SMS_NOT_CONFIGURED", "Доставка SMS не настроена")
     challenge = PhoneChallenge.objects.select_for_update().filter(phone=phone, purpose=purpose).first()
     if challenge is None:
         return None, (401, "OTP_NOT_REQUESTED", "Сначала запросите SMS-код")
-    if challenge.delivery_mode != settings.MOBILE_OTP_MODE:
+    if challenge.delivery_mode != mode:
+        challenge.consumed_at = timezone.now()
+        challenge.save(update_fields=["consumed_at"])
         return None, (401, "OTP_REVOKED", "Запросите новый код")
     if challenge.customer_id != (customer.id if customer else None) or challenge.session_id != session_id:
         return None, (401, "OTP_CHALLENGE_MISMATCH", "Код относится к другой сессии")
