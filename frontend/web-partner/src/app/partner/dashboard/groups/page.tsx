@@ -236,7 +236,7 @@ export default function GroupsPage() {
   function participantRow(booking: GroupParticipant, movedAway = false) {
     const active = isActiveVisit(booking.status);
     return <div key={booking.id} className={`${styles.participant} ${movedAway || !active ? styles.participantMuted : ""}`}>
-      <div className={styles.identity}><strong>{booking.client_name}</strong><span>{formatRuPhone(booking.client_phone)}</span>{movedAway ? <small>Перенесено на {dateLabel(booking.starts_at)}, {timeLabel(booking.starts_at)}{booking.is_individual_override ? " · отдельное время" : ""}</small> : null}</div>
+      <div className={styles.identity}><strong>{booking.client_name}</strong><span>{formatRuPhone(booking.client_phone)}</span>{booking.comment?.trim() ? <small>Комментарий: {booking.comment.trim()}</small> : null}{movedAway ? <small>Перенесено на {dateLabel(booking.starts_at)}, {timeLabel(booking.starts_at)}{booking.is_individual_override ? " · отдельное время" : ""}</small> : null}</div>
       <div className={styles.participantMeta}><strong>{money(booking.final_price)}</strong><span className={`${styles.badge} ${complete(booking.status) ? styles.success : ""}`}>{complete(booking.status) ? <Check size={13} /> : null}{statusLabel(booking.status)}</span></div>
       {active && !movedAway ? <div className={styles.rowActions}>
         <button type="button" disabled={busy || loading} onClick={() => void perform(`groups/participants/${booking.id}/`, { action: "complete" }, "PATCH")}>Пришёл</button>

@@ -10,6 +10,7 @@ export type GroupParticipant = {
   original_session_id: number | null;
   is_moved: boolean;
   is_individual_override: boolean;
+  comment?: string;
 };
 
 export type GroupSession = {

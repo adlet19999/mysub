@@ -314,6 +314,13 @@ class BookingContractTests(TestCase):
         self.assertEqual(first.data["service_id"], self.service.id)
         self.assertEqual(first.data["specialist_id"], self.specialist.id)
         self.assertEqual(first.data["comment"], "Без звонка")
+        partner_bookings = self.client.get(
+            "/api/v1/partner/bookings/",
+            HTTP_X_PARTNER_EMAIL=self.partner.user.username,
+            HTTP_X_TENANT="public",
+        )
+        self.assertEqual(partner_bookings.status_code, 200)
+        self.assertEqual(partner_bookings.data[0]["comment"], "Без звонка")
         self.assertEqual(first.data["duration_minutes"], 60)
         self.assertIsNone(first.data["group_session_id"])
         lookup = self.client.get(f"/api/v1/mobile/bookings/requests/{self.payload['request_id']}/", **self.headers)

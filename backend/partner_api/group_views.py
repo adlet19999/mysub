@@ -25,7 +25,7 @@ RELEASED_STATUSES = CLOSED_BOOKING_STATUSES - {"completed", "done", "завер�
 
 
 def groups_for(profile, tenant):
-	return BookingGroup.objects.filter(partner_profile=profile, tenant_slug=tenant).select_related("service", "specialist").prefetch_related("sessions__bookings")
+	return BookingGroup.objects.filter(partner_profile=profile, tenant_slug=tenant).select_related("service", "specialist").prefetch_related("sessions__bookings__mobile_record")
 
 
 def participant_data(booking):
@@ -36,6 +36,7 @@ def participant_data(booking):
 		"session_id": booking.group_session_id, "original_session_id": booking.original_session_id,
 		"is_moved": booking.original_session_id is not None and booking.original_session_id != booking.group_session_id,
 		"is_individual_override": booking.is_individual_override,
+		"comment": getattr(getattr(booking, "mobile_record", None), "comment", "") or "",
 	}
 
 

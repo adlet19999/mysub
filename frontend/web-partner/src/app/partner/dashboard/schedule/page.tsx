@@ -99,6 +99,7 @@ type Booking = {
   client_phone: string;
   status: string;
   booking_source?: "unknown" | "manual" | "mobile";
+  comment?: string;
   base_price?: string;
   discount_amount?: string;
   final_price?: string;
@@ -116,7 +117,7 @@ type Booking = {
   } | null;
 };
 
-type GroupParticipant = { id: number; client_name: string; client_phone: string; final_price: string; status: string; subscription_active: boolean };
+type GroupParticipant = { id: number; client_name: string; client_phone: string; final_price: string; status: string; subscription_active: boolean; comment?: string };
 type GroupSession = { id?: number; group_id?: number; service_id: number; service_name: string; capacity: number; occupied_places: number; available_places: number; duration_minutes: number; participants: GroupParticipant[] };
 
 function GroupBookingDetails({ booking, selectedIds, disabled, onToggle }: { booking: Booking; selectedIds: number[]; disabled: boolean; onToggle: (id: number) => void }) {
@@ -130,7 +131,7 @@ function GroupBookingDetails({ booking, selectedIds, disabled, onToggle }: { boo
     <div className={styles.groupParticipants}><span>Участники услуги</span><div>{group.participants.map((participant) => {
       const closed = ["completed", "done", "no_show", "no-show", "missed", "cancelled", "canceled"].includes(participant.status.toLowerCase());
       return <label className={styles.groupParticipant} key={participant.id}>
-        <div className={styles.groupParticipantIdentity}><strong>{participant.client_name}</strong><small><Phone size={13} />{formatRuPhone(participant.client_phone)}</small>{closed ? <small>{getStatusLabel(participant.status)}</small> : null}</div>
+        <div className={styles.groupParticipantIdentity}><strong>{participant.client_name}</strong><small><Phone size={13} />{formatRuPhone(participant.client_phone)}</small>{participant.comment?.trim() ? <small className={styles.groupParticipantComment}>Комментарий: {participant.comment.trim()}</small> : null}{closed ? <small>{getStatusLabel(participant.status)}</small> : null}</div>
         <div><span>Сумма</span><strong>{Number(participant.final_price || 0).toLocaleString("ru-RU")} ₸</strong></div>
         <div><span>Подписка</span><small className={participant.subscription_active ? styles.groupSubscriptionActive : ""}>{participant.subscription_active ? "Активна" : "Нет"}</small></div>
         <input type="checkbox" aria-label={`Посетил ${participant.client_name}`} checked={["completed", "done", "завершен", "завершена"].includes(participant.status.toLowerCase()) || selectedIds.includes(participant.id)} disabled={disabled || closed} onChange={() => onToggle(participant.id)} />
@@ -3173,6 +3174,13 @@ export default function SchedulePage() {
                   <strong>{detailsBooking.subscription_active ? "Активна" : "Нет"}</strong>
                 </div>
               </div>
+
+              {detailsBooking.comment?.trim() ? (
+                <section className={styles.bookingComment}>
+                  <span>Комментарий клиента</span>
+                  <p>{detailsBooking.comment.trim()}</p>
+                </section>
+              ) : null}
 
               <div className={styles.detailServices}>
                 {detailsServices.map((service, index) => {

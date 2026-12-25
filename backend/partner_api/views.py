@@ -865,7 +865,7 @@ def serialize_group_session(item):
 		"occupied_places": occupied,
 		"available_places": max(0, capacity - occupied),
 		"duration_minutes": booking_snapshot_duration(item, build_service_duration_map(item.tenant_slug, item.partner_profile)),
-		"participants": [{"id": member.id, "client_name": member.client_name, "client_phone": member.client_phone, "final_price": str(member.final_price), "status": member.status, "subscription_active": member.client_phone in subscribed} for member in members],
+		"participants": [{"id": member.id, "client_name": member.client_name, "client_phone": member.client_phone, "final_price": str(member.final_price), "status": member.status, "subscription_active": member.client_phone in subscribed, "comment": getattr(getattr(member, "mobile_record", None), "comment", "") or ""} for member in members],
 	}
 
 
@@ -879,6 +879,7 @@ def serialize_booking(item: Booking):
 		"client_phone": item.client_phone,
 		"status": item.status,
 		"booking_source": item.booking_source,
+		"comment": getattr(getattr(item, "mobile_record", None), "comment", "") or "",
 		"base_price": str(item.base_price),
 		"discount_amount": str(item.discount_amount),
 		"final_price": str(item.final_price),
@@ -2548,7 +2549,7 @@ class BookingListCreateView(APIView):
 			return error_response
 
 		tenant = tenant_from_request(request)
-		items = Booking.objects.filter(tenant_slug=tenant, partner_profile=partner_profile).select_related("booking_pass", "table").prefetch_related("booking_pass__bookings", "extensions").order_by("-id")
+		items = Booking.objects.filter(tenant_slug=tenant, partner_profile=partner_profile).select_related("booking_pass", "table", "mobile_record").prefetch_related("booking_pass__bookings", "extensions").order_by("-id")
 		return Response([serialize_booking(item) for item in items])
 
 	@transaction.atomic

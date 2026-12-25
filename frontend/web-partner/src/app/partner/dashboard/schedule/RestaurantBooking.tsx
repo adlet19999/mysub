@@ -12,7 +12,7 @@ import restaurantStyles from "./RestaurantBooking.module.css";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE?.trim() || "/api/v1";
 const TENANT = process.env.NEXT_PUBLIC_TENANT_SLUG ?? "public";
-type ReservationBooking = { id: number; service_name: string; starts_at: string; client_name: string; client_phone: string; status: string; final_price?: string; restaurant?: RestaurantReservation | null };
+type ReservationBooking = { id: number; service_name: string; starts_at: string; client_name: string; client_phone: string; status: string; comment?: string; final_price?: string; restaurant?: RestaurantReservation | null };
 type Service = { id: number; name: string; price: string | null; is_active: boolean; service_type: string; is_pass: boolean };
 const dateTime = (value: string) => new Intl.DateTimeFormat("ru-RU", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Almaty" }).format(new Date(value));
 
@@ -112,6 +112,7 @@ export function RestaurantBookingDetails({ email, booking, onClose, onSaved, onM
       <p><strong>{reservation.table_name}</strong> · вместимость {reservation.table_capacity}</p>
       <p>{dateTime(booking.starts_at)} — {dateTime(reservation.ends_at)}</p>
       <p className={styles.context}>{booking.status === "arrived" ? "Гости за столиком. Бронь продлевается автоматически до завершения обслуживания." : booking.status === "completed" ? `Обслуживание завершено. Получено: ${reservation.paid_amount} ₸` : booking.status === "no_show" ? "Неявка. Запись сохранена в истории." : booking.status === "cancelled" ? "Бронь отменена. Запись сохранена в истории." : "Ожидаем гостей. Подтвердите приход, когда они займут столик."}</p>
+      {booking.comment?.trim() ? <p className={styles.context}><strong>Комментарий клиента:</strong> {booking.comment.trim()}</p> : null}
       {reservation.notice ? <p className={styles.error} role="alert">{reservation.notice}</p> : null}
       {reservation.segments.length > 1 ? <details><summary>Продления: {reservation.segments.length - 1}</summary>{reservation.segments.filter((segment) => segment.is_extension).map((segment) => <p key={segment.starts_at}>{dateTime(segment.starts_at)} — {dateTime(segment.ends_at)}</p>)}</details> : null}
       {booking.status === "arrived" ? <label className={styles.formFields}>Полученная оплата (₸)<input type="number" min={0} step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} disabled={busy} /></label> : null}
