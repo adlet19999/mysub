@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from threading import Barrier
 from unittest import skipUnless
 from unittest.mock import patch
@@ -45,6 +46,22 @@ class MobileConcurrencyTests(LifecycleFixture, TransactionTestCase):
         finally:
             close_old_connections()
 
+    def test_concurrent_email_claim(self):
+        barrier = Barrier(2)
+
+        def claim(token):
+            close_old_connections()
+            try:
+                barrier.wait(timeout=10)
+                response = APIClient().patch("/api/v1/mobile/users/me/", {"email": "one@example.org"},
+                                             format="json", HTTP_AUTHORIZATION=f"Bearer {token}")
+                return response.status_code, response.data.get("error", {}).get("code")
+            finally:
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            self.assertCountEqual(executor.map(claim, self.tokens), [(200, None), (409, "EMAIL_IN_USE")])
+
     def test_competing_accounts_cannot_take_last_group_seat(self):
         barrier = Barrier(2)
         with ThreadPoolExecutor(max_workers=2) as executor:
@@ -52,6 +69,42 @@ class MobileConcurrencyTests(LifecycleFixture, TransactionTestCase):
             results = [future.result(timeout=30) for future in futures]
         self.assertEqual(sorted(status for status, _ in results), [201, 409])
         self.assertEqual(Booking.objects.filter(status="booked").count(), 2)
+
+    def test_competing_group_moves_keep_losing_seat(self):
+        target = Booking.objects.get().group_session_id
+        entries = []
+        for token in self.tokens:
+            created = APIClient().post(
+                "/api/v1/mobile/bookings/",
+                {"partner_id": self.partner.id, "service_id": self.service.id, "specialist_id": self.specialist.id,
+                 "starts_at": (self.starts_at + timedelta(hours=2)).isoformat(), "request_id": str(uuid.uuid4())},
+                format="json", HTTP_AUTHORIZATION=f"Bearer {token}",
+            )
+            self.assertEqual(created.status_code, 201, created.data)
+            entries.append((token, created.data))
+        barrier = Barrier(2)
+
+        def move(entry):
+            token, booking = entry
+            close_old_connections()
+            try:
+                barrier.wait(timeout=10)
+                response = APIClient().post(
+                    f"/api/v1/mobile/bookings/{booking['id']}/reschedule/",
+                    {"starts_at": self.starts_at.isoformat(), "group_session_id": target,
+                     "revision": booking["revision"], "request_id": str(uuid.uuid4())},
+                    format="json", HTTP_AUTHORIZATION=f"Bearer {token}",
+                )
+                return response.status_code
+            finally:
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(executor.map(move, entries))
+        self.assertCountEqual(results, [200, 409])
+        self.assertEqual(Booking.objects.filter(group_session_id=target).count(), 2)
+        loser = entries[results.index(409)][1]
+        self.assertEqual(Booking.objects.get(pk=loser["id"]).group_session_id, loser["group_session_id"])
 
     def test_concurrent_identical_create_returns_one_booking(self):
         barrier, request_id = Barrier(2), uuid.uuid4()

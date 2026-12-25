@@ -130,6 +130,8 @@ class MobileFavoriteView(MobileAuthenticatedView):
 class MobileBookingReviewView(MobileAuthenticatedView):
     @extend_schema(tags=["5. Аккаунт"], auth=[{"MobileBearer": []}], responses={200: BookingReviewSerializer, 404: None})
     def get(self, request, booking_id):
+        if not owned_bookings(self.customer).filter(pk=booking_id).exists():
+            return error_response(404, "BOOKING_NOT_FOUND", "Запись не найдена")
         review = BookingReview.objects.filter(customer=self.customer, booking_id=booking_id).first()
         return Response(review_data(review)) if review else error_response(404, "REVIEW_NOT_FOUND", "Отзыв не найден")
 
@@ -157,7 +159,7 @@ class MobileBookingReviewView(MobileAuthenticatedView):
 
 class PublicReviewSerializer(serializers.Serializer):
     id = serializers.IntegerField()
-    rating = serializers.IntegerField()
+    rating = serializers.IntegerField(min_value=1, max_value=5)
     comment = serializers.CharField()
     language = serializers.CharField()
     state = serializers.CharField()
@@ -168,15 +170,16 @@ class PublicReviewSerializer(serializers.Serializer):
 class ReviewListSerializer(serializers.Serializer):
     data = PublicReviewSerializer(many=True)
     next_cursor = serializers.CharField(allow_null=True)
-    total = serializers.IntegerField()
-    rating_count = serializers.IntegerField()
-    rating = serializers.FloatField(allow_null=True)
+    total = serializers.IntegerField(min_value=0, help_text="Число опубликованных отзывов с учётом фильтра")
+    rating_count = serializers.IntegerField(min_value=0, help_text="По всем языкам")
+    rating = serializers.FloatField(allow_null=True, min_value=1, max_value=5)
 
 
 class MobilePartnerReviewsView(MobileAPIView):
     @extend_schema(tags=["4. Каталог и запись"], responses={200: ReviewListSerializer},
-                   parameters=[OpenApiParameter("language", str), OpenApiParameter("limit", int),
-                               OpenApiParameter("cursor", str), OpenApiParameter("order", str)])
+                   parameters=[OpenApiParameter("language", str, enum=["ru", "kk", "en"]),
+                               OpenApiParameter("limit", {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}),
+                               OpenApiParameter("cursor", str), OpenApiParameter("order", str, enum=["newest", "oldest"])])
     def get(self, request, partner_id):
         if not active_catalog_partners().filter(id=partner_id).exists():
             return error_response(404, "PARTNER_NOT_FOUND", "Партнёр не найден")
@@ -234,6 +237,13 @@ class MobileBookingRescheduleView(MobileAuthenticatedView):
             return error_response(409, "SERVICE_UNAVAILABLE", "Услуга недоступна")
         if group_booking_error([service]):
             return error_response(409, "SERVICE_UNAVAILABLE", "Формат услуги недоступен")
+        if (bool(booking.group_session_id) != (service.service_type == "group")
+                or (booking.original_session_id and not booking.group_session_id)):
+            return error_response(409, "BOOKING_MODE_CHANGED", "Изменился формат занятия")
+        if booking.group_session_id and "group_session_id" not in data:
+            return error_response(400, "CLASS_REQUIRED", "Выберите занятие группы", "group_session_id")
+        if not booking.group_session_id and "group_session_id" in data:
+            return error_response(400, "CLASS_NOT_SUPPORTED", "Запись не является групповой", "group_session_id")
         start = data["starts_at"]
         if start <= timezone.now() or timezone.localdate(start) > timezone.localdate() + timedelta(days=365):
             return error_response(400, "BOOKING_HORIZON", "Начало должно быть в будущем, не далее 365 дней", "starts_at")
@@ -302,11 +312,17 @@ class MobileBookingRescheduleView(MobileAuthenticatedView):
         from partner_api.models import GroupSession
         target_session = None
         if service.service_type == "group":
-            target_session = GroupSession.objects.filter(group__partner_profile=partner, group__tenant_slug=booking.tenant_slug,
-                                                        group__service=service, group__specialist=specialist, starts_at=start, status="scheduled").first()
-            if not target_session:
-                return error_response(409, "CLASS_NOT_SCHEDULED", "Выберите существующее занятие группы")
+            target_session = GroupSession.objects.select_for_update().select_related("group").filter(
+                pk=data["group_session_id"], group__partner_profile=partner, group__tenant_slug=booking.tenant_slug,
+                group__service=service, group__specialist=specialist, starts_at=start, status="scheduled",
+            ).first()
+            if (not target_session or target_session.group.duration_minutes <= 0 or target_session.base_price < 0
+                    or (booking.booking_pass_id and target_session.group_id != booking.group_session.group_id)):
+                return error_response(409, "CLASS_NOT_SCHEDULED", "Выберите существующее занятие группы", "group_session_id")
             duration = target_session.group.duration_minutes
+            service.duration_minutes = duration
+            if not booking.booking_pass_id:
+                service.price = target_session.base_price
         message = slot_error([service], start, default=30) or booking_schedule_error(specialist, start, duration)
         if message:
             return error_response(409, "SLOT_UNAVAILABLE", message, "starts_at")
@@ -379,11 +395,17 @@ class MobileBookingStatisticsView(MobileAuthenticatedView):
                          "all_time": totals(completed), "selected_month": totals([item for item in completed if start <= item.starts_at < end])})
 
 
+class BookingEventParametersSerializer(serializers.Serializer):
+    booking_id = serializers.IntegerField(required=False)
+    starts_at = serializers.DateTimeField(required=False)
+    status = serializers.CharField(required=False)
+
+
 class NotificationSerializer(serializers.Serializer):
     id = serializers.IntegerField()
     type = serializers.CharField()
     booking_id = serializers.IntegerField(allow_null=True)
-    parameters = serializers.JSONField()
+    parameters = BookingEventParametersSerializer(help_text="Поля booking.created и booking.changed; неизвестные события могут иметь другие параметры.")
     created_at = serializers.DateTimeField()
     read_at = serializers.DateTimeField(allow_null=True)
 
@@ -391,14 +413,16 @@ class NotificationSerializer(serializers.Serializer):
 class NotificationListSerializer(serializers.Serializer):
     data = NotificationSerializer(many=True)
     next_cursor = serializers.CharField(allow_null=True)
-    unread_count = serializers.IntegerField()
-    total = serializers.IntegerField()
+    unread_count = serializers.IntegerField(min_value=0)
+    total = serializers.IntegerField(min_value=0)
     time_zone = serializers.CharField()
 
 
 class MobileNotificationsView(MobileAuthenticatedView):
     @extend_schema(tags=["5. Аккаунт"], auth=[{"MobileBearer": []}], responses={200: NotificationListSerializer},
-                   parameters=[OpenApiParameter("limit", int), OpenApiParameter("cursor", str)])
+                   description="Лента доступна и при отключённой доставке. Сортировка по created_at и id по убыванию.",
+                   parameters=[OpenApiParameter("limit", {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}),
+                               OpenApiParameter("cursor", str)])
     def get(self, request):
         query = self.customer.notifications.all()
         result, error = page(request, query)
@@ -532,7 +556,9 @@ class ContentListSerializer(serializers.Serializer):
 
 class MobileContentView(MobileAPIView):
     @extend_schema(tags=["0. Справочники"], responses={200: ContentListSerializer},
-                   parameters=[OpenApiParameter("language", str), OpenApiParameter("kind", str)])
+                   description="Опубликованные материалы с наступившим effective_at, по display_order и key.",
+                   parameters=[OpenApiParameter("language", str, enum=["ru", "kk", "en"]),
+                               OpenApiParameter("kind", str, enum=["faq", "legal", "support"])])
     def get(self, request):
         language = request.query_params.get("language", "ru")
         kind = request.query_params.get("kind")

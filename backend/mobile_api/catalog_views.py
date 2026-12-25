@@ -13,7 +13,7 @@ from partner_api.restaurant import is_restaurant
 from partner_api.views import CLOSED_BOOKING_STATUSES, booking_schedule_error, has_booking_overlap
 from .catalog_contract import category_code, booking_category, resource_data, resource_error
 from .models import BookingResource, MobileBookingRequest
-from .serializers import AvailabilityResponseSerializer, MobileBookingSerializer
+from .serializers import AvailabilityResponseSerializer, MobileBookingSerializer, ResourceSerializer
 from .views import (
     MobileAPIView, MobileAuthenticatedView, MobileCatalogSpecialistAvailabilityView,
     active_catalog_partners, catalog_service_visible, error_response, serialize_mobile_booking,
@@ -40,15 +40,6 @@ class MobileCategoriesView(MobileAPIView):
                                   "allows_group_services": item.allows_group_services}
                                  for item in BusinessCategory.objects.filter(is_archived=False).order_by("name", "id")],
                          "is_complete": True})
-
-
-class ResourceSerializer(serializers.Serializer):
-    id = serializers.IntegerField()
-    name = serializers.CharField()
-    kind = serializers.CharField()
-    capacity = serializers.IntegerField()
-    service_ids = serializers.ListField(child=serializers.IntegerField())
-    booking_period = serializers.CharField()
 
 
 class ResourceListSerializer(serializers.Serializer):
@@ -194,13 +185,20 @@ class MobileBookingRequestView(MobileAuthenticatedView):
         return Response(serialize_mobile_booking(booking))
 
 
+class PhoneAuthConfigSerializer(serializers.Serializer):
+    delivery_mode = serializers.ChoiceField(choices=["disabled", "test", "provider"])
+    code_length = serializers.IntegerField(min_value=4, max_value=8)
+    expires_in = serializers.IntegerField(min_value=1, help_text="Секунды")
+    retry_after = serializers.IntegerField(min_value=0, help_text="Секунды")
+
+
 class MobileConfigSerializer(serializers.Serializer):
     currency = serializers.CharField()
     time_zone = serializers.CharField()
     profile_required_fields = serializers.ListField(child=serializers.CharField())
-    avatar_max_bytes = serializers.IntegerField()
-    max_children = serializers.IntegerField()
-    phone_auth = serializers.DictField()
+    avatar_max_bytes = serializers.IntegerField(min_value=0)
+    max_children = serializers.IntegerField(min_value=0)
+    phone_auth = PhoneAuthConfigSerializer()
     features = serializers.DictField(child=serializers.BooleanField())
 
 

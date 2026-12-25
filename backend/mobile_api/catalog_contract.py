@@ -3,6 +3,7 @@ from datetime import timedelta
 from django.db.models import Avg, Count
 from django.utils import timezone
 
+from common_api.models import PartnerProfile
 from partner_api.views import working_schedule_error
 from .booking_contract import booking_end, status_group
 from .models import BookingReview
@@ -14,10 +15,23 @@ def category_code(name):
         ("restaurant", ("кафе", "ресторан")), ("beauty", ("красот", "салон")),
         ("medical", ("медицин",)), ("carwash", ("автомой",)),
         ("photo_studio", ("фотостуд", "фото студ")),
-        ("recreation", ("курорт", "базы отдыха", "отели", "гостиниц")),
+        ("recreation", ("курорт", "базы отдыха", "отели", "гостиниц", "туризм")),
         ("courses", ("кружк", "курс", "образован")),
+        ("entertainment", ("развлечени", "досуг")),
+        ("cleaning", ("клининг", "уборка")),
     ]
     return next((code for code, terms in mappings if any(term in value for term in terms)), None)
+
+
+def filter_category(items, value, *, services=False):
+    # Codes route Home to venues; preserve the legacy exact service-name filter.
+    names = PartnerProfile.objects.order_by().values_list("business_category", flat=True).distinct()
+    matches = [name for name in names if category_code(name) == value.casefold()]
+    if matches:
+        field = "partner_profile__business_category" if services else "business_category"
+        return items.filter(**{f"{field}__in": matches})
+    field = "category__name" if services else "business_category"
+    return items.filter(**{f"{field}__iexact": value})
 
 
 def partner_rating(partner):

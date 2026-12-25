@@ -2,6 +2,7 @@ import re
 import uuid
 import json
 import hashlib
+import logging
 from urllib.parse import urlsplit
 from io import BytesIO
 from pathlib import Path
@@ -11,7 +12,8 @@ import jwt
 from PIL import Image, ImageOps, UnidentifiedImageError
 from django.conf import settings
 from django.contrib.auth.models import User
-from django.db import transaction, OperationalError, IntegrityError, DatabaseError
+from django.db import connection, transaction, OperationalError, IntegrityError, DatabaseError
+from django.db.models.functions import Lower, Trim
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from django.http import FileResponse, Http404
@@ -44,7 +46,7 @@ from partner_api.restaurant import create_restaurant_booking, is_restaurant, res
 
 from .models import CustomerChild, CustomerProfile, MobileRefreshSession, MobileBookingRecord, MobileBookingRequest
 from .booking_contract import booking_end, booking_identity, booking_revision, owned_bookings, status_group
-from .catalog_contract import category_code, booking_category, partner_rating, resource_data, resource_error
+from .catalog_contract import category_code, booking_category, filter_category, partner_rating, resource_data, resource_error
 from .models import BookingResource
 from common_api.models import BusinessCategory
 from types import SimpleNamespace
@@ -313,8 +315,16 @@ def serialize_mobile_booking(booking, include_group=True):
     end = booking_end(booking)
     cancellable = is_mobile_booking_cancellable(booking)
     restaurant = restaurant_booking_data(booking)
+    mode = None
     if restaurant is not None:
+        mode = "table"
         restaurant["table_snapshot"] = record.resource_snapshot if record and record.resource_snapshot.get("kind") == "table" else None
+    elif record and record.resource_id:
+        mode = "resource"
+    elif booking.group_session_id:
+        mode = "group_session"
+    elif specialist_id and not booking.original_session_id:
+        mode = "specialist"
     pass_data = serialize_booking_pass(booking)
     if pass_data is not None:
         own_visits = list(booking.booking_pass.bookings.filter(
@@ -350,6 +360,8 @@ def serialize_mobile_booking(booking, include_group=True):
         "status": booking.status,
         "status_group": status_group(booking),
         "revision": booking_revision(booking),
+        "booking_mode": mode,
+        "group_session_id": booking.group_session_id,
         "comment": record.comment if record else "",
         "attendee": record.attendee if record else {},
         "vehicle": record.vehicle if record else {},
@@ -360,7 +372,7 @@ def serialize_mobile_booking(booking, include_group=True):
         "final_price": str(booking.final_price),
         "is_cancellable": cancellable,
         "cancellation_reason": None if cancellable else ("CANCELLATION_DEADLINE" if status_group(booking) == "upcoming" else "BOOKING_STATE"),
-        "is_reschedulable": cancellable and len(service_ids) == 1 and bool(duration),
+        "is_reschedulable": cancellable and len(service_ids) == 1 and bool(duration) and mode is not None,
         "is_reviewable": status_group(booking) == "completed" and not review,
         "review": {"id": own_review.id, "booking_id": own_review.booking_id, "rating": own_review.rating,
                    "comment": own_review.comment, "language": own_review.language, "state": own_review.state,
@@ -557,7 +569,7 @@ class MobileCatalogPartnersView(MobileAPIView):
     @extend_schema(
         tags=["4. Каталог и запись"],
         summary="Получить партнёров",
-        description="Публичный каталог активных партнёров. Можно отфильтровать по городу, категории бизнеса или части названия.",
+        description="Публичный каталог активных партнёров. category: код категории из catalog/categories/ или точное название бизнеса.",
         parameters=[
             OpenApiParameter(name="city", type=str, location=OpenApiParameter.QUERY, required=False),
             OpenApiParameter(name="category", type=str, location=OpenApiParameter.QUERY, required=False),
@@ -573,7 +585,7 @@ class MobileCatalogPartnersView(MobileAPIView):
         if city:
             items = items.filter(city__iexact=city)
         if category:
-            items = items.filter(business_category__iexact=category)
+            items = filter_category(items, category)
         if search:
             items = items.filter(company_name__icontains=search)
         return Response({"data": [serialize_catalog_partner(item, request) for item in items.order_by("company_name", "id")]})
@@ -583,7 +595,7 @@ class MobileCatalogServicesView(MobileAPIView):
     @extend_schema(
         tags=["4. Каталог и запись"],
         summary="Получить услуги всех партнёров",
-        description="Возвращает активные услуги активных партнёров. Фильтры можно комбинировать.",
+        description="category: код категории партнёра из catalog/categories/ или точное название категории услуги.",
         parameters=[
             OpenApiParameter(name="partner_id", type=int, location=OpenApiParameter.QUERY, required=False),
             OpenApiParameter(name="category", type=str, location=OpenApiParameter.QUERY, required=False),
@@ -607,7 +619,7 @@ class MobileCatalogServicesView(MobileAPIView):
             except ValueError:
                 return error_response(400, "VALIDATION_ERROR", "partner_id должен быть числом", "partner_id")
         if category:
-            items = items.filter(category__name__iexact=category)
+            items = filter_category(items, category, services=True)
         if city:
             items = items.filter(partner_profile__city__iexact=city)
         return Response({"data": [serialize_catalog_service(item, request) for item in items.order_by("partner_profile__company_name", "name", "id") if catalog_service_visible(item)]})
@@ -745,11 +757,14 @@ class MobileCatalogSpecialistAvailabilityView(MobileAPIView):
 class MobileCatalogRestaurantAvailabilityView(MobileAPIView):
     @extend_schema(
         tags=["4. Каталог и запись"],
-        summary="Свободное время столиков без выбора столика",
+        summary="Свободное время услуги у партнёра",
+        description="Для ресторана party_size обязателен, столик назначается автоматически. "
+                    "Для resource выберите allocations[].starts_at по вхождению ID в resource_ids; по умолчанию один гость.",
         parameters=[
             OpenApiParameter(name="date", type=str, required=True, location=OpenApiParameter.QUERY),
             OpenApiParameter(name="service_id", type=int, required=True, location=OpenApiParameter.QUERY),
-            OpenApiParameter(name="party_size", type=int, required=True, location=OpenApiParameter.QUERY),
+            OpenApiParameter(name="party_size", type=int, required=False, location=OpenApiParameter.QUERY,
+                             description="1..1000, обязателен для ресторана"),
         ],
         responses={200: AvailabilityResponseSerializer, 400: None, 404: None},
     )
@@ -777,6 +792,18 @@ class MobileCatalogRestaurantAvailabilityView(MobileAPIView):
 
 
 class MobileBookingsView(MobileAuthenticatedView):
+    def finalize_response(self, request, response, *args, **kwargs):
+        response = super().finalize_response(request, response, *args, **kwargs)
+        if request.method == "POST" and response.status_code >= 400:
+            trace = uuid.uuid4().hex
+            response["X-Correlation-ID"] = trace
+            logging.getLogger(__name__).warning(
+                "Mobile booking failed trace=%s at=%s operation=%s status=%s code=%s",
+                trace, timezone.now().isoformat(), type(self).__name__, response.status_code,
+                response.data.get("error", {}).get("code"),
+            )
+        return response
+
     @extend_schema(
         tags=["4. Каталог и запись"],
         auth=[{"MobileBearer": []}],
@@ -872,7 +899,7 @@ class MobileBookingsView(MobileAuthenticatedView):
                 transaction.set_rollback(True)
                 return error_response(400, "ENTRY_ORDER", "Услуги должны идти по порядку без пересечений", "entries")
             previous_end = booking_end(booking)
-            created = list(booking.booking_pass.bookings.all()) if booking.booking_pass_id else [booking]
+            created = list(booking.booking_pass.bookings.order_by("visit_number")) if booking.booking_pass_id else [booking]
             bookings.extend(created)
             for item in created:
                 comments[item.id] = single.get("comment", "")
@@ -1045,7 +1072,7 @@ class MobileBookingsView(MobileAuthenticatedView):
                 from partner_api.models import GroupSession
                 session = GroupSession.objects.select_for_update().select_related("group").filter(
                     id=request.data["group_session_id"], group__partner_profile=partner, group__service=service,
-                    group__specialist=specialist, starts_at=starts_at, status="scheduled",
+                    group__specialist=specialist, group__tenant_slug="public", starts_at=starts_at, status="scheduled",
                 ).first()
                 if not session or service.service_type != "group":
                     return error_response(409, "CLASS_NOT_SCHEDULED", "Занятие недоступно", "group_session_id")
@@ -1191,7 +1218,10 @@ class MobileBookingQuoteView(MobileBookingsView):
                 return error_response(400, "ATTENDEE_UNAVAILABLE", "Ребёнок недоступен", "attendee")
         elif attendee.get("child_id"):
             return error_response(400, "VALIDATION_ERROR", "child_id допустим только для ребёнка", "attendee")
-        return self._create(SimpleNamespace(data=json.loads(json.dumps(data, default=str))), quote=True)
+        response = self._create(SimpleNamespace(data=json.loads(json.dumps(data, default=str))), quote=True)
+        if response.status_code == 200:
+            response.data["group_session_id"] = data.get("group_session_id")
+        return response
 
 
 class MobileBookingCancelView(MobileAuthenticatedView):
@@ -1405,11 +1435,13 @@ class MobileCurrentUserView(MobileAuthenticatedView):
             'Для первого заполнения профиля после регистрации передайте как минимум `name` и `city_id`. '
             'Сначала получите допустимые ID через `GET /cities/`. Поле `children` содержит полный '
             'актуальный список детей: новые передавайте без `id`, существующие с `id`; отсутствующие '
-            'в массиве дети удаляются. Передавайте не более двух детей.'
+            'в массиве дети удаляются. Передавайте не более двух детей. '
+            'Email уникален среди активных клиентов без учёта регистра и внешних пробелов. '
+            'Пустая строка очищает адрес, null недопустим. 409: EMAIL_IN_USE (email) или STALE_PROFILE (revision).'
         ),
         auth=[{'MobileBearer': []}],
         request=CustomerUpdateRequestSerializer,
-        responses={200: CustomerResponseSerializer, 400: None, 401: None},
+        responses={200: CustomerResponseSerializer, 400: None, 401: None, 409: None},
     )
     def patch(self, request):
         serializer = CustomerUpdateRequestSerializer(data=request.data)
@@ -1420,7 +1452,8 @@ class MobileCurrentUserView(MobileAuthenticatedView):
             return error_response(400, "UNSUPPORTED_FIELD", "Поле не поддерживается", sorted(unknown)[0])
         data = serializer.validated_data
         customer = self.customer
-        user = customer.user
+        # A joined User may predate the wait for the customer row lock on PostgreSQL.
+        user = customer.user = User.objects.get(pk=customer.user_id)
         previous_avatar = customer.avatar_url
         if data.get("revision") and data["revision"] != serialize_customer(customer, request)["revision"]:
             return error_response(409, "STALE_PROFILE", "Профиль изменился; перечитайте его", "revision")
@@ -1433,6 +1466,14 @@ class MobileCurrentUserView(MobileAuthenticatedView):
             email = data["email"].strip().lower()
             if email and ("@" not in email or len(email) > 254):
                 return error_response(400, "VALIDATION_ERROR", "Некорректный email", "email")
+            if email and email != user.email.strip().lower():
+                # The customer row lock alone cannot serialize two first claims of the same address.
+                if connection.vendor == "postgresql":
+                    with connection.cursor() as cursor:
+                        cursor.execute("SELECT pg_advisory_xact_lock(73011, hashtext(%s))", [email])
+                taken = CustomerProfile.objects.filter(user__is_active=True).exclude(pk=customer.pk)
+                if taken.alias(address=Lower(Trim("user__email"))).filter(address=email).exists():
+                    return error_response(409, "EMAIL_IN_USE", "Этот email уже используется", "email")
             user.email = email
         if "avatar_url" in data:
             avatar_url = data["avatar_url"].strip()
@@ -1499,13 +1540,13 @@ class MobileCurrentUserView(MobileAuthenticatedView):
                 children_to_save.append(child)
 
             with transaction.atomic():
-                user.save()
+                user.save(update_fields=["first_name", "email"])
                 customer.save()
                 customer.children.exclude(id__in=requested_child_ids).delete()
                 for child in children_to_save:
                     child.save()
         else:
-            user.save()
+            user.save(update_fields=["first_name", "email"])
             customer.save()
         if previous_avatar != customer.avatar_url:
             transaction.on_commit(lambda: delete_stored_avatar(previous_avatar))

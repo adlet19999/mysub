@@ -50,6 +50,11 @@ class ChildSerializer(serializers.Serializer):
     age = serializers.IntegerField(required=False, read_only=True)
 
 
+class SavedChildSerializer(ChildSerializer):
+    id = serializers.IntegerField(min_value=1)
+    age = serializers.IntegerField()
+
+
 class CityResponseSerializer(serializers.Serializer):
     id = serializers.IntegerField(help_text='Идентификатор города для передачи в city_id')
     name = serializers.CharField(help_text='Название города для отображения пользователю')
@@ -71,11 +76,11 @@ class CustomerResponseSerializer(serializers.Serializer):
     is_profile_complete = serializers.BooleanField(help_text='true, если заполнены имя и город')
     agreement_accepted = serializers.BooleanField()
     agreement_version = serializers.CharField(allow_null=True)
-    children = ChildSerializer(many=True)
+    children = SavedChildSerializer(many=True)
     max_children = serializers.IntegerField()
     created_at = serializers.DateTimeField()
     updated_at = serializers.DateTimeField()
-    revision = serializers.CharField()
+    revision = serializers.CharField(min_length=64, max_length=64)
 
 
 class AuthenticationResponseSerializer(serializers.Serializer):
@@ -275,6 +280,7 @@ class ReviewRequestSerializer(serializers.Serializer):
 
 class RescheduleRequestSerializer(serializers.Serializer):
     starts_at = OffsetDateTimeField()
+    group_session_id = serializers.IntegerField(required=False, min_value=1, help_text="Для групповой записи обязателен ID целевого занятия")
     specialist_id = serializers.IntegerField(required=False, min_value=1)
     resource_id = serializers.IntegerField(required=False, min_value=1)
     revision = serializers.CharField(min_length=64, max_length=64)
@@ -283,7 +289,61 @@ class RescheduleRequestSerializer(serializers.Serializer):
     expected_final_price = serializers.DecimalField(required=False, max_digits=12, decimal_places=2, min_value=Decimal("0.00"))
 
 
+class BookingAttendeeSerializer(serializers.Serializer):
+    type = serializers.ChoiceField(choices=["self", "child"], required=False)
+    child_id = serializers.IntegerField(required=False)
+    name = serializers.CharField(required=False, allow_blank=True)
+    date_of_birth = serializers.DateField(required=False)
+
+
+class BookingVehicleSerializer(serializers.Serializer):
+    model = serializers.CharField(max_length=120, required=False)
+    registration_plate = serializers.CharField(max_length=32, required=False)
+
+
+class ResourceSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    name = serializers.CharField()
+    kind = serializers.CharField()
+    capacity = serializers.IntegerField()
+    service_ids = serializers.ListField(child=serializers.IntegerField())
+    booking_period = serializers.CharField()
+
+
+class BookingResourceSnapshotSerializer(ResourceSerializer):
+    party_size = serializers.IntegerField(allow_null=True)
+
+
+class TableSnapshotSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    kind = serializers.CharField()
+    name = serializers.CharField()
+    capacity = serializers.IntegerField()
+    party_size = serializers.IntegerField(allow_null=True)
+
+
+class TableSegmentSerializer(serializers.Serializer):
+    starts_at = serializers.DateTimeField()
+    ends_at = serializers.DateTimeField()
+    is_extension = serializers.BooleanField()
+
+
+class BookingRestaurantSerializer(serializers.Serializer):
+    table_id = serializers.IntegerField()
+    table_name = serializers.CharField()
+    table_capacity = serializers.IntegerField()
+    party_size = serializers.IntegerField(allow_null=True)
+    table_snapshot = TableSnapshotSerializer(allow_null=True)
+    ends_at = serializers.DateTimeField(allow_null=True)
+    arrived_at = serializers.DateTimeField(allow_null=True)
+    completed_at = serializers.DateTimeField(allow_null=True)
+    paid_amount = serializers.CharField(allow_null=True)
+    notice = serializers.CharField(allow_blank=True)
+    segments = TableSegmentSerializer(many=True)
+
+
 class MobileBookingEntrySerializer(serializers.Serializer):
+    booking_mode = serializers.CharField(allow_null=True, help_text="specialist, group_session, resource, table; null для неоднозначных старых записей")
     id = serializers.IntegerField()
     partner_id = serializers.IntegerField()
     partner_name = serializers.CharField()
@@ -298,11 +358,12 @@ class MobileBookingEntrySerializer(serializers.Serializer):
     currency = serializers.CharField()
     status = serializers.CharField()
     status_group = serializers.CharField()
-    revision = serializers.CharField()
+    revision = serializers.CharField(min_length=64, max_length=64)
+    group_session_id = serializers.IntegerField(allow_null=True)
     comment = serializers.CharField(allow_blank=True)
-    attendee = serializers.JSONField()
-    vehicle = serializers.JSONField()
-    resource = serializers.JSONField(allow_null=True)
+    attendee = BookingAttendeeSerializer()
+    vehicle = BookingVehicleSerializer()
+    resource = BookingResourceSnapshotSerializer(allow_null=True)
     base_price = serializers.CharField()
     discount_amount = serializers.CharField()
     final_price = serializers.CharField()
@@ -313,7 +374,7 @@ class MobileBookingEntrySerializer(serializers.Serializer):
     review = BookingReviewSerializer(allow_null=True)
     created_at = serializers.DateTimeField()
     booking_pass = BookingPassSerializer(allow_null=True)
-    restaurant = serializers.JSONField(allow_null=True)
+    restaurant = BookingRestaurantSerializer(allow_null=True)
 
 
 class BookingGroupSerializer(serializers.Serializer):
@@ -341,6 +402,7 @@ class QuotedVisitSerializer(serializers.Serializer):
 
 
 class BookingQuoteSerializer(serializers.Serializer):
+    group_session_id = serializers.IntegerField(allow_null=True)
     partner_id = serializers.IntegerField()
     service_id = serializers.IntegerField()
     specialist_id = serializers.IntegerField(allow_null=True)
