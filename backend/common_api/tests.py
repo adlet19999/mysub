@@ -410,3 +410,53 @@ class AdminApiTests(TestCase):
 		self.assertEqual(after_hide.status_code, 200)
 		self.assertEqual(after_hide.data["summary"]["total"], 0)
 		self.assertEqual(after_hide.data["reviews"], [])
+
+	def test_partner_registration_and_profile_use_city_directory(self):
+		from mobile_api.models import City
+
+		City.objects.create(name="Архивный город", is_active=False, display_order=99)
+
+		cities_response = self.client.get("/api/v1/common/cities/")
+		self.assertEqual(cities_response.status_code, 200)
+		names = [item["name"] for item in cities_response.data["cities"]]
+		self.assertIn("Алматы", names)
+		self.assertIn("Астана", names)
+		self.assertNotIn("Архивный город", names)
+
+		bad_register = self.client.post(
+			"/api/v1/common/auth/register/",
+			{
+				"full_name": "Иван",
+				"phone": "+77001239900",
+				"email": "bad-city@example.com",
+				"password": "password123",
+				"company_name": "Тест",
+				"city": "Выдуманный",
+			},
+			format="json",
+		)
+		self.assertEqual(bad_register.status_code, 400)
+
+		ok_register = self.client.post(
+			"/api/v1/common/auth/register/",
+			{
+				"full_name": "Иван",
+				"phone": "+77001239901",
+				"email": "good-city@example.com",
+				"password": "password123",
+				"company_name": "Тест",
+				"city": "алматы",
+			},
+			format="json",
+		)
+		self.assertEqual(ok_register.status_code, 201)
+		self.assertEqual(ok_register.data["user"]["city"], "Алматы")
+
+		headers = {"HTTP_X_PARTNER_EMAIL": "good-city@example.com", "HTTP_X_TENANT": "public"}
+		bad_patch = self.client.patch("/api/v1/partner/profile/", {"city": "Несуществующий"}, format="json", **headers)
+		self.assertEqual(bad_patch.status_code, 400)
+		empty_patch = self.client.patch("/api/v1/partner/profile/", {"city": ""}, format="json", **headers)
+		self.assertEqual(empty_patch.status_code, 400)
+		ok_patch = self.client.patch("/api/v1/partner/profile/", {"city": "астана"}, format="json", **headers)
+		self.assertEqual(ok_patch.status_code, 200)
+		self.assertEqual(ok_patch.data["city"], "Астана")

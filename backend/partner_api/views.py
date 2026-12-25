@@ -1170,7 +1170,14 @@ class PartnerProfileView(APIView):
 			return error_response
 		if "business_category" in request.data and str(request.data.get("business_category") or "").strip() != profile.business_category:
 			return Response({"message": "Категорию бизнеса изменить нельзя"}, status=400)
-		for field in ("company_name", "address", "description", "city", "working_hours", "website", "instagram"):
+		if "city" in request.data:
+			from common_api.views import resolve_catalog_city
+
+			canonical_city = resolve_catalog_city(request.data.get("city"))
+			if not canonical_city:
+				return Response({"message": "Выберите город из справочника"}, status=400)
+			profile.city = canonical_city
+		for field in ("company_name", "address", "description", "working_hours", "website", "instagram"):
 			if field in request.data:
 				setattr(profile, field, str(request.data.get(field) or "").strip())
 		if "full_name" in request.data:
@@ -1402,7 +1409,15 @@ class BusinessOfferReorderView(APIView):
 		if address is not None:
 			profile.address = str(address).strip()
 
-		for field in ("description", "city", "working_hours", "website", "instagram"):
+		if "city" in request.data:
+			from common_api.views import resolve_catalog_city
+
+			canonical_city = resolve_catalog_city(request.data.get("city"))
+			if not canonical_city:
+				return Response({"message": "Выберите город из справочника"}, status=400)
+			profile.city = canonical_city
+
+		for field in ("description", "working_hours", "website", "instagram"):
 			if field in request.data:
 				setattr(profile, field, str(request.data.get(field) or "").strip())
 

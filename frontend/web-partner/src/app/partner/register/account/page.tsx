@@ -55,6 +55,7 @@ type RegisterDraft = {
   email?: string;
   company_name?: string;
   business_category?: string;
+  city?: string;
   address?: string;
 };
 
@@ -107,6 +108,7 @@ export default function PartnerRegisterAccountPage() {
           phone: (draft.phone || "").trim() || "+7",
           company_name: (draft.company_name || "").trim(),
           business_category: (draft.business_category || "").trim(),
+          city: (draft.city || "").trim(),
           address: (draft.address || "").trim(),
         }),
       });

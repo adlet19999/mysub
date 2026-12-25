@@ -16,6 +16,7 @@ export async function POST(request: Request) {
     phone?: string;
     company_name?: string;
     business_category?: string;
+    city?: string;
     address?: string;
   };
 
@@ -26,6 +27,7 @@ export async function POST(request: Request) {
   const phone = normalizeRuPhone((body.phone || "").trim() || "+7");
   const companyName = (body.company_name || "").trim();
   const businessCategory = (body.business_category || "").trim();
+  const city = (body.city || "").trim();
   const address = (body.address || "").trim();
 
   if (!acceptedOffer) {
@@ -65,6 +67,7 @@ export async function POST(request: Request) {
         user_type: "partner",
         company_name: companyName,
         business_category: businessCategory,
+        city,
         address,
       }),
       cache: "no-store",

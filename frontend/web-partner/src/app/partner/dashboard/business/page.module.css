@@ -144,6 +144,7 @@
 }
 
 .fieldGrid label,
+.fieldGrid > div,
 .sectionCard > label {
   display: flex;
   flex-direction: column;

@@ -102,6 +102,26 @@ class BusinessCategoryListView(APIView):
 		return Response({"categories": [serialize_business_category(category) for category in BusinessCategory.objects.filter(is_archived=False)]})
 
 
+def resolve_catalog_city(raw_city):
+	from mobile_api.models import City
+
+	value = str(raw_city or "").strip().casefold()
+	if not value:
+		return None
+	for name in City.objects.filter(is_active=True).values_list("name", flat=True):
+		if name.strip().casefold() == value:
+			return name
+	return None
+
+
+class CityListView(APIView):
+	def get(self, request):
+		from mobile_api.models import City
+
+		cities = City.objects.filter(is_active=True).order_by("display_order", "name")
+		return Response({"cities": [{"id": city.id, "name": city.name} for city in cities]})
+
+
 class PublicStatsView(APIView):
 	"""Обезличенные счётчики для публичной главной страницы сайта."""
 
@@ -131,6 +151,12 @@ class AuthRegisterView(APIView):
 		company_name = (request.data.get("company_name") or "").strip()
 		address = (request.data.get("address") or "").strip()
 		business_category = (request.data.get("business_category") or "").strip()
+		raw_city = (request.data.get("city") or "").strip()
+		city = ""
+		if user_type == "partner" and raw_city:
+			city = resolve_catalog_city(raw_city)
+			if not city:
+				return Response({"message": "Выберите город из справочника"}, status=status.HTTP_400_BAD_REQUEST)
 
 		if user_type == "partner" and business_category and not BusinessCategory.objects.filter(name=business_category, is_archived=False).exists():
 			return Response({"message": "Выберите доступную категорию бизнеса"}, status=status.HTTP_400_BAD_REQUEST)
@@ -156,6 +182,7 @@ class AuthRegisterView(APIView):
 			user_type=user_type,
 			company_name=company_name,
 			address=address,
+			city=city,
 			business_category=business_category,
 		)
 
@@ -170,6 +197,7 @@ class AuthRegisterView(APIView):
 					"user_type": user_type,
 					"company_name": company_name,
 					"address": address,
+					"city": city,
 					"business_category": business_category,
 				},
 			},

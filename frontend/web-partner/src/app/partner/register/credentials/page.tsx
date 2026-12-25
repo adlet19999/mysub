@@ -58,13 +58,15 @@ export default function PartnerRegisterCredentialsPage() {
   const router = useRouter();
   const [phone, setPhone] = useState("+7");
   const [businessType, setBusinessType] = useState("");
-  const [city, setCity] = useState("almaty");
+  const [city, setCity] = useState("");
   const [categories, setCategories] = useState<Array<{ id: number; name: string }>>([]);
+  const [cities, setCities] = useState<Array<{ id: number; name: string }>>([]);
   const [categoryError, setCategoryError] = useState("");
+  const [cityError, setCityError] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
-    async function loadCategories() {
+    async function loadDictionaries() {
       try {
         const response = await fetch("/api/partner/categories", { signal: controller.signal, cache: "no-store" });
         const payload = await response.json();
@@ -73,8 +75,21 @@ export default function PartnerRegisterCredentialsPage() {
       } catch {
         if (!controller.signal.aborted) setCategoryError("Не удалось загрузить категории. Обновите страницу.");
       }
+      try {
+        const response = await fetch("/api/partner/cities", { signal: controller.signal, cache: "no-store" });
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.message || "Не удалось загрузить города");
+        const list = Array.isArray(payload.cities) ? (payload.cities as Array<{ id: number; name: string }>) : [];
+        setCities(list);
+        const defaultCity = list.find((item) => item.name === "Алматы")?.name || list[0]?.name || "";
+        if (defaultCity) {
+          setCity((current) => current || defaultCity);
+        }
+      } catch {
+        if (!controller.signal.aborted) setCityError("Не удалось загрузить список городов. Обновите страницу.");
+      }
     }
-    void loadCategories();
+    void loadDictionaries();
     return () => controller.abort();
   }, []);
 
@@ -100,12 +115,22 @@ export default function PartnerRegisterCredentialsPage() {
       setPhone(formatRuPhone(normalizedPhone));
     }
 
+    if (!businessType.trim()) {
+      setCategoryError("Выберите категорию бизнеса");
+      return;
+    }
+    if (!city.trim()) {
+      setCityError("Выберите город из справочника");
+      return;
+    }
+
     const draft = {
       full_name: getValue("full-name"),
       phone: normalizedPhone,
       email: getValue("email"),
       company_name: getValue("company-name"),
-      business_category: getValue("business-type"),
+      business_category: businessType.trim(),
+      city: city.trim(),
       address: getValue("address"),
     };
 
@@ -225,18 +250,19 @@ export default function PartnerRegisterCredentialsPage() {
             </div>
 
             <div className={styles.formGroup}>
-              <label htmlFor="city">Город</label>
+              <label htmlFor="city">Город *</label>
               <SelectDropdown
                 id="city"
                 ariaLabel="Город"
                 value={city}
-                onChange={setCity}
-                options={[
-                  { value: "almaty", label: "Алматы" },
-                  { value: "astana", label: "Астана" },
-                  { value: "shymkent", label: "Шымкент" },
-                ]}
+                placeholder={cities.length ? "Выберите город" : "Загрузка городов..."}
+                onChange={(value) => {
+                  setCity(value);
+                  setCityError("");
+                }}
+                options={cities.map((item) => ({ value: item.name, label: item.name }))}
               />
+              {cityError ? <p role="alert">{cityError}</p> : null}
             </div>
 
             <div className={styles.formGroup}>

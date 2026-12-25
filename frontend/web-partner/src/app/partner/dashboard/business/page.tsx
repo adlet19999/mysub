@@ -4,6 +4,7 @@ import { ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Eye } from "lucide-react";
 import { compressImageFileToDataUrl } from "../../../../lib/imageCompression";
 import { formatRuPhone } from "../../../../lib/phone";
+import { SelectDropdown } from "../../../../components/SelectDropdown";
 import styles from "./page.module.css";
 
 type PartnerProfile = {
@@ -43,6 +44,7 @@ const EMPTY_PROFILE: PartnerProfile = {
 export default function PartnerBusinessPage() {
   const [partnerEmail, setPartnerEmail] = useState("");
   const [profile, setProfile] = useState<PartnerProfile>(EMPTY_PROFILE);
+  const [cities, setCities] = useState<Array<{ id: number; name: string }>>([]);
   const [offers, setOffers] = useState<BusinessOffer[]>([]);
   const [offerTitle, setOfferTitle] = useState("");
   const [offerDescription, setOfferDescription] = useState("");
@@ -67,6 +69,22 @@ export default function PartnerBusinessPage() {
 
   const isSaveDisabled = useMemo(() => saving || !profile.company_name.trim() || !profile.email.trim() || !profile.phone.trim(), [profile, saving]);
   const activeOffers = useMemo(() => offers.filter((offer) => offer.is_active), [offers]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const response = await fetch("/api/partner/cities", { signal: controller.signal, cache: "no-store" });
+        const payload = await response.json();
+        if (response.ok && Array.isArray(payload.cities)) {
+          setCities(payload.cities as Array<{ id: number; name: string }>);
+        }
+      } catch {
+        // ignore network error; dropdown stays disabled until reload
+      }
+    })();
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     const raw = localStorage.getItem("partner_auth_user");
@@ -356,7 +374,18 @@ export default function PartnerBusinessPage() {
               <label><span>Название бизнеса</span><input value={profile.company_name} onChange={(event) => updateProfile("company_name", event.target.value)} disabled={loading} /></label>
               <label><span>Основная категория</span><input value={profile.business_category} readOnly disabled /></label>
               <label><span>Описание</span><textarea value={profile.description} onChange={(event) => updateProfile("description", event.target.value)} disabled={loading} /></label>
-              <label><span>Город</span><input value={profile.city} onChange={(event) => updateProfile("city", event.target.value)} disabled={loading} /></label>
+              <div>
+                <span>Город</span>
+                <SelectDropdown
+                  id="business-city"
+                  ariaLabel="Город"
+                  value={profile.city}
+                  placeholder={cities.length ? "Выберите город" : "Загрузка городов..."}
+                  disabled={loading || !cities.length}
+                  onChange={(value) => updateProfile("city", value)}
+                  options={cities.map((item) => ({ value: item.name, label: item.name }))}
+                />
+              </div>
               <label><span>Адрес</span><input value={profile.address} onChange={(event) => updateProfile("address", event.target.value)} disabled={loading} /></label>
               <label><span>График работы</span><input placeholder="Пн-Пт: 09:00-20:00" value={profile.working_hours} onChange={(event) => updateProfile("working_hours", event.target.value)} disabled={loading} /></label>
             </div>
