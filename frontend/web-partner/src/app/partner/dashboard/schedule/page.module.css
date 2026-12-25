@@ -2120,31 +2120,6 @@
   }
 }
 
-.bookingComment {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 12px 14px;
-  border: 1px solid #e5e7eb;
-  border-radius: 8px;
-  background: #f8faf9;
-}
-
-.bookingComment span {
-  color: #6b7280;
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.bookingComment p {
-  margin: 0;
-  color: #1f2937;
-  font-size: 14px;
-  line-height: 1.45;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
 .groupParticipantComment {
   color: #374151;
   white-space: pre-wrap;

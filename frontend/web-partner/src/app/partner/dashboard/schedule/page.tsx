@@ -3175,13 +3175,6 @@ export default function SchedulePage() {
                 </div>
               </div>
 
-              {detailsBooking.comment?.trim() ? (
-                <section className={styles.bookingComment}>
-                  <span>Комментарий клиента</span>
-                  <p>{detailsBooking.comment.trim()}</p>
-                </section>
-              ) : null}
-
               <div className={styles.detailServices}>
                 {detailsServices.map((service, index) => {
                   const minutesBeforeService = detailsServices
@@ -3311,7 +3304,7 @@ export default function SchedulePage() {
               </div>
               <div className={styles.commentBlock}>
                 <span>Комментарий</span>
-                <p>Комментарий не добавлен</p>
+                <p>{detailsBooking.comment?.trim() || "Комментарий не добавлен"}</p>
               </div>
               </>}
               {detailsError ? <p className={styles.modalError} role="alert">{detailsError}</p> : null}
