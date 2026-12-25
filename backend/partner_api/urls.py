@@ -16,6 +16,7 @@ from .views import (
     ManagerDetailView,
     ManagerListCreateView,
     PartnerProfileView,
+    PartnerReviewListView,
     ProfileImageView,
     ServiceDetailView,
     ServiceImageUploadView,
@@ -62,4 +63,5 @@ urlpatterns = [
     path("bookings/availability/", BookingAvailabilityView.as_view(), name="partner-booking-availability"),
     path("bookings/passes/", BookingPassCreateView.as_view(), name="partner-booking-pass-create"),
     path("bookings/<int:booking_id>/", BookingDetailView.as_view(), name="partner-booking-detail"),
+    path("reviews/", PartnerReviewListView.as_view(), name="partner-reviews"),
 ]

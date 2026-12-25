@@ -2978,4 +2978,65 @@ class ProfileImageView(APIView):
 		response["Cache-Control"] = "public, max-age=31536000, immutable"
 		return response
 
+
+class PartnerReviewListView(APIView):
+	def get(self, request):
+		partner_profile, error_response = get_partner_profile(request)
+		if error_response is not None:
+			return error_response
+
+		from django.db.models import Avg, Count
+		from mobile_api.models import BookingReview
+
+		tenant = tenant_from_request(request)
+		published = BookingReview.objects.filter(
+			booking__partner_profile=partner_profile,
+			booking__tenant_slug=tenant,
+			state="published",
+		).select_related("booking", "customer", "customer__user")
+
+		totals = published.aggregate(rating=Avg("rating"), total=Count("id"))
+		distribution = {str(star): 0 for star in range(5, 0, -1)}
+		for row in published.values("rating").annotate(count=Count("id")):
+			key = str(row["rating"])
+			if key in distribution:
+				distribution[key] = row["count"]
+
+		rating_filter = (request.query_params.get("rating") or "").strip()
+		items = published
+		if rating_filter:
+			if rating_filter not in {"1", "2", "3", "4", "5"}:
+				return Response({"message": "Оценка должна быть от 1 до 5"}, status=400)
+			items = items.filter(rating=int(rating_filter))
+
+		reviews = []
+		for review in items.order_by("-created_at", "-id"):
+			booking = review.booking
+			author_name = ""
+			if review.customer_id and review.customer:
+				author_name = review.customer.user.get_full_name() or review.customer.user.first_name or ""
+			reviews.append({
+				"id": review.id,
+				"booking_id": review.booking_id,
+				"rating": review.rating,
+				"comment": review.comment or "",
+				"language": review.language,
+				"created_at": review.created_at.isoformat(),
+				"service_name": booking.service_name,
+				"specialist_name": booking.manager_name or "",
+				"visit_starts_at": booking.starts_at.isoformat() if booking.starts_at else None,
+				"author_name": author_name or booking.client_name or "Клиент",
+			})
+
+		average_rating = round(float(totals["rating"]), 2) if totals["rating"] is not None else None
+		return Response({
+			"summary": {
+				"rating": average_rating,
+				"total": totals["total"] or 0,
+				"distribution": distribution,
+			},
+			"reviews": reviews,
+		})
+
+
 # Create your views here.

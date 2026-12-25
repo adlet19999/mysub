@@ -2,7 +2,7 @@
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
-import { Archive, ArrowLeft, CalendarDays, Car, Clock3, Coffee, Crown, Droplets, Dumbbell, Eye, GraduationCap, HeartPulse, LockKeyhole, Mountain, Pause, Pencil, Plus, RotateCcw, Sparkles, Store, UnlockKeyhole, X } from "lucide-react";
+import { Archive, ArrowLeft, CalendarDays, Car, Check, Clock3, Coffee, Crown, Droplets, Dumbbell, Eye, EyeOff, GraduationCap, HeartPulse, LockKeyhole, Mountain, Pause, Pencil, Plus, RotateCcw, Sparkles, Star, Store, UnlockKeyhole, X } from "lucide-react";
 import { formatRuPhone } from "../../../lib/phone";
 import { DatePicker } from "../../../components/DatePicker";
 import partnerStyles from "../../partner/dashboard/layout.module.css";
@@ -146,6 +146,7 @@ function TabContent({ activeTab, data, userId, onOpenUsers, onOpenUserProfile, o
   if (activeTab === "users") return userId ? <CustomerProfile customerId={userId} onBack={onCloseUserProfile} /> : <UsersTable customers={data.customers} onOpenProfile={onOpenUserProfile} />;
   if (activeTab === "partners") return <PartnersTable partners={data.partners} />;
   if (activeTab === "subscriptions") return <SubscriptionsPage />;
+  if (activeTab === "reviews") return <ReviewsModerationPage />;
   if (activeTab === "account") return <section><h1>Аккаунт</h1><div className={styles.account}><img src="/profile.svg" alt="" /><div><strong>{data.admin.name}</strong><span>{data.admin.email || "Администратор MySub"}</span></div></div></section>;
   if (activeTab !== "dashboard") return <section><h1>{navigation.find((item) => item.id === activeTab)?.label}</h1><div className={styles.empty}>В этом разделе пока нет данных.</div></section>;
   return <>
@@ -486,4 +487,203 @@ function CatalogDialog({ dialog, saving, error, onClose, onSave }: { dialog: { r
     {error ? <p className={styles.catalogDialogError} role="alert">{error}</p> : null}
     <footer><button type="button" disabled={saving} onClick={onClose}>Отменить</button><button className={styles.catalogSubmit} disabled={saving}>{saving ? "Сохраняем..." : dialog.item ? "Сохранить" : "Создать"}</button></footer>
   </form></div>;
+}
+
+type AdminReview = {
+  id: number;
+  booking_id: number;
+  partner_id: number | null;
+  partner_name: string;
+  service_name: string;
+  specialist_name: string;
+  visit_starts_at: string | null;
+  customer_name: string;
+  customer_phone: string;
+  rating: number;
+  comment: string;
+  language: string;
+  state: "pending" | "published" | "hidden";
+  created_at: string;
+};
+
+type AdminReviewsResponse = {
+  counts: { all: number; pending: number; published: number; hidden: number };
+  reviews: AdminReview[];
+};
+
+const reviewStateLabels: Record<AdminReview["state"], string> = {
+  pending: "На модерации",
+  published: "Одобрен",
+  hidden: "Скрыт",
+};
+
+function ReviewsModerationPage() {
+  const [filter, setFilter] = useState<"pending" | "published" | "hidden" | "all">("pending");
+  const [counts, setCounts] = useState({ all: 0, pending: 0, published: 0, hidden: 0 });
+  const [reviews, setReviews] = useState<AdminReview[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [busyId, setBusyId] = useState<number | null>(null);
+  const [notice, setNotice] = useState<{ title: string; text: string; tone: "info" | "blocked" } | null>(null);
+
+  async function loadReviews(nextFilter: typeof filter = filter) {
+    setLoading(true);
+    setError("");
+    try {
+      const query = nextFilter === "all" ? "" : `?state=${nextFilter}`;
+      const response = await fetch(`/api/admin/reviews${query}`, { cache: "no-store" });
+      const payload = (await response.json()) as AdminReviewsResponse & { message?: string };
+      if (!response.ok) {
+        setError(payload.message || "Не удалось загрузить отзывы");
+        return;
+      }
+      setCounts(payload.counts);
+      setReviews(payload.reviews);
+    } catch {
+      setError("Не удалось подключиться к серверу");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadReviews(filter);
+  }, [filter]);
+
+  async function moderate(review: AdminReview, nextState: "published" | "hidden") {
+    setBusyId(review.id);
+    try {
+      const response = await fetch(`/api/admin/reviews/${review.id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ state: nextState }),
+      });
+      const payload = (await response.json()) as { review?: AdminReview; message?: string };
+      if (!response.ok || !payload.review) {
+        setNotice({ title: "Ошибка", text: payload.message || "Не удалось обновить статус отзыва", tone: "blocked" });
+        return;
+      }
+      setNotice({
+        title: nextState === "published" ? "Отзыв одобрен" : "Отзыв скрыт",
+        text: nextState === "published"
+          ? `Отзыв для «${review.partner_name}» теперь отображается у партнёра и в приложении.`
+          : `Отзыв для «${review.partner_name}» скрыт от партнёра и клиентов.`,
+        tone: nextState === "published" ? "info" : "blocked",
+      });
+      await loadReviews(filter);
+    } catch {
+      setNotice({ title: "Ошибка", text: "Не удалось подключиться к серверу", tone: "blocked" });
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  return (
+    <section className={styles.reviewsPage}>
+      <div className={styles.reviewsHead}>
+        <div>
+          <h2>Модерация отзывов</h2>
+          <p>Новые отзывы клиентов видны партнёру и в приложении только после одобрения администратором</p>
+        </div>
+        <button type="button" className={styles.reviewsRefresh} onClick={() => void loadReviews(filter)} disabled={loading}>
+          Обновить
+        </button>
+      </div>
+
+      <div className={styles.reviewTabs} role="tablist" aria-label="Фильтр отзывов по статусу">
+        {([
+          ["pending", `На модерации (${counts.pending})`],
+          ["published", `Одобренные (${counts.published})`],
+          ["hidden", `Скрытые (${counts.hidden})`],
+          ["all", `Все (${counts.all})`],
+        ] as const).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={filter === key}
+            className={filter === key ? styles.reviewTabActive : styles.reviewTab}
+            onClick={() => setFilter(key)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {notice ? (
+        <div className={`${styles.partnerNotice} ${notice.tone === "blocked" ? styles.partnerNoticeBlocked : styles.partnerNoticeInfo}`} role="status">
+          <b>{notice.title}</b>
+          <span>{notice.text}</span>
+          <button type="button" onClick={() => setNotice(null)} aria-label="Закрыть уведомление">×</button>
+        </div>
+      ) : null}
+
+      {loading ? <div className={styles.state}>Загружаем отзывы...</div> : null}
+      {!loading && error ? <div className={styles.state}><p>{error}</p><button onClick={() => void loadReviews(filter)}>Повторить</button></div> : null}
+
+      {!loading && !error && !reviews.length ? (
+        <div className={styles.empty}>
+          {filter === "pending" ? "Новых отзывов на модерации нет." : "В этой вкладке отзывов пока нет."}
+        </div>
+      ) : null}
+
+      {!loading && !error && reviews.length ? (
+        <div className={styles.reviewList}>
+          {reviews.map((review) => (
+            <article key={review.id} className={styles.reviewCard}>
+              <div className={styles.reviewTop}>
+                <div className={styles.reviewPartner}>
+                  <strong>{review.partner_name}</strong>
+                  <span>{review.service_name}{review.specialist_name ? ` · ${review.specialist_name}` : ""}</span>
+                </div>
+                <div className={styles.reviewTopRight}>
+                  <span className={styles.reviewStars} aria-label={`Оценка ${review.rating} из 5`}>
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <Star key={star} size={15} className={star <= review.rating ? styles.reviewStarFilled : styles.reviewStarEmpty} fill={star <= review.rating ? "currentColor" : "none"} />
+                    ))}
+                  </span>
+                  <span className={`${styles.reviewBadge} ${review.state === "published" ? styles.reviewBadgePublished : review.state === "hidden" ? styles.reviewBadgeHidden : styles.reviewBadgePending}`}>
+                    {reviewStateLabels[review.state]}
+                  </span>
+                </div>
+              </div>
+
+              <div className={styles.reviewMeta}>
+                <span>Клиент: <b>{review.customer_name}</b>{review.customer_phone ? ` (${formatRuPhone(review.customer_phone)})` : ""}</span>
+                <span>Оставлен: <b>{formatDateTime(review.created_at)}</b></span>
+                <span>Визит: <b>{formatDateTime(review.visit_starts_at)}</b></span>
+              </div>
+
+              <p className={review.comment ? styles.reviewComment : styles.reviewCommentEmpty}>
+                {review.comment || "Отзыв без текстового комментария."}
+              </p>
+
+              <div className={styles.reviewActions}>
+                {review.state !== "published" ? (
+                  <button
+                    type="button"
+                    className={styles.reviewApproveBtn}
+                    disabled={busyId === review.id}
+                    onClick={() => void moderate(review, "published")}
+                  >
+                    <Check size={15} /> {busyId === review.id ? "Сохраняем..." : "Одобрить"}
+                  </button>
+                ) : null}
+                {review.state !== "hidden" ? (
+                  <button
+                    type="button"
+                    className={styles.reviewHideBtn}
+                    disabled={busyId === review.id}
+                    onClick={() => void moderate(review, "hidden")}
+                  >
+                    <EyeOff size={15} /> Скрыть
+                  </button>
+                ) : null}
+              </div>
+            </article>
+          ))}
+        </div>
+      ) : null}
+    </section>
+  );
 }

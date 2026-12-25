@@ -322,3 +322,91 @@ class AdminApiTests(TestCase):
 		subscription.refresh_from_db()
 		self.assertEqual(extend_response.status_code, 200)
 		self.assertEqual(subscription.expires_at, date(2027, 12, 31))
+
+	def test_reviews_require_admin_approval_before_partner_visibility(self):
+		from mobile_api.models import BookingReview
+
+		partner_user = User.objects.create_user(username="rev-partner@example.com", email="rev-partner@example.com", password="password123")
+		partner = PartnerProfile.objects.create(user=partner_user, phone="+77001112200", company_name="Салон Отзывов")
+		other_user = User.objects.create_user(username="other-partner@example.com", email="other-partner@example.com", password="password123")
+		PartnerProfile.objects.create(user=other_user, phone="+77001112201", company_name="Другой салон")
+		customer_user = User.objects.create_user(username="rev-customer", first_name="Айгерим")
+		customer = CustomerProfile.objects.create(user=customer_user, phone="+77001112299")
+		booking = Booking.objects.create(
+			tenant_slug="public",
+			partner_profile=partner,
+			service_name="Маникюр",
+			manager_name="Мастер Анна",
+			starts_at=timezone.now(),
+			client_name="Айгерим",
+			client_phone=customer.phone,
+			status="completed",
+			final_price=Decimal("7000.00"),
+		)
+		review = BookingReview.objects.create(
+			booking=booking,
+			customer=customer,
+			rating=5,
+			comment="Всё понравилось!",
+			language="ru",
+		)
+		self.assertEqual(review.state, "pending")
+
+		# Неавторизованный доступ к модерации закрыт
+		self.assertEqual(self.client.get("/api/v1/common/admin/reviews/").status_code, 401)
+
+		# Партнёр не видит неодобренный отзыв
+		partner_headers = {"HTTP_X_PARTNER_EMAIL": partner_user.email, "HTTP_X_TENANT": "public"}
+		before = self.client.get("/api/v1/partner/reviews/", **partner_headers)
+		self.assertEqual(before.status_code, 200)
+		self.assertEqual(before.data["summary"]["total"], 0)
+		self.assertIsNone(before.data["summary"]["rating"])
+		self.assertEqual(before.data["reviews"], [])
+
+		# Админ видит отзыв в списке на модерации и одобряет его
+		login = self.client.post(
+			"/api/v1/common/admin/login/",
+			{"username": self.staff_user.username, "password": "password123"},
+			format="json",
+		)
+		self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {login.data['token']}")
+
+		pending_list = self.client.get("/api/v1/common/admin/reviews/?state=pending")
+		self.assertEqual(pending_list.status_code, 200)
+		self.assertEqual(pending_list.data["counts"]["pending"], 1)
+		self.assertEqual(pending_list.data["reviews"][0]["id"], review.id)
+		self.assertEqual(pending_list.data["reviews"][0]["partner_name"], "Салон Отзывов")
+
+		bad_state = self.client.post(f"/api/v1/common/admin/reviews/{review.id}/", {"state": "unknown"}, format="json")
+		self.assertEqual(bad_state.status_code, 400)
+
+		approve = self.client.post(f"/api/v1/common/admin/reviews/{review.id}/", {"state": "published"}, format="json")
+		self.assertEqual(approve.status_code, 200)
+		self.assertEqual(approve.data["review"]["state"], "published")
+
+		# После одобрения партнёр видит отзыв, а другой партнёр — нет
+		self.client.credentials()
+		after = self.client.get("/api/v1/partner/reviews/", **partner_headers)
+		self.assertEqual(after.status_code, 200)
+		self.assertEqual(after.data["summary"]["total"], 1)
+		self.assertEqual(after.data["summary"]["rating"], 5.0)
+		self.assertEqual(after.data["summary"]["distribution"]["5"], 1)
+		self.assertEqual(after.data["reviews"][0]["comment"], "Всё понравилось!")
+		self.assertEqual(after.data["reviews"][0]["author_name"], "Айгерим")
+
+		other_headers = {"HTTP_X_PARTNER_EMAIL": other_user.email, "HTTP_X_TENANT": "public"}
+		other_view = self.client.get("/api/v1/partner/reviews/", **other_headers)
+		self.assertEqual(other_view.status_code, 200)
+		self.assertEqual(other_view.data["summary"]["total"], 0)
+
+		# Если админ скрывает отзыв — он снова исчезает у партнёра
+		self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {login.data['token']}")
+		hide = self.client.post(f"/api/v1/common/admin/reviews/{review.id}/", {"state": "hidden"}, format="json")
+		self.assertEqual(hide.status_code, 200)
+		self.assertEqual(hide.data["review"]["state"], "hidden")
+
+		self.client.credentials()
+		after_hide = self.client.get("/api/v1/partner/reviews/", **partner_headers)
+		self.assertEqual(after_hide.status_code, 200)
+		self.assertEqual(after_hide.data["summary"]["total"], 0)
+		self.assertEqual(after_hide.data["reviews"], [])

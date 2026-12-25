@@ -544,6 +544,83 @@ class AdminCustomerSubscriptionView(APIView):
 		return Response({"subscription": serialize_admin_subscription(subscription)})
 
 
+def serialize_admin_review(review):
+	booking = review.booking
+	partner = booking.partner_profile
+	partner_name = ""
+	if partner is not None:
+		partner_name = partner.company_name or partner.user.get_full_name() or partner.user.username
+	customer_name = ""
+	customer_phone = booking.client_phone or ""
+	if review.customer_id and review.customer:
+		customer_name = review.customer.user.get_full_name() or review.customer.user.first_name or ""
+		customer_phone = review.customer.phone or customer_phone
+	return {
+		"id": review.id,
+		"booking_id": review.booking_id,
+		"partner_id": booking.partner_profile_id,
+		"partner_name": partner_name or "Партнёр не указан",
+		"service_name": booking.service_name,
+		"specialist_name": booking.manager_name or "",
+		"visit_starts_at": booking.starts_at.isoformat() if booking.starts_at else None,
+		"customer_name": customer_name or booking.client_name or "Клиент",
+		"customer_phone": customer_phone,
+		"rating": review.rating,
+		"comment": review.comment or "",
+		"language": review.language,
+		"state": review.state,
+		"created_at": review.created_at.isoformat(),
+	}
+
+
+class AdminReviewListView(APIView):
+	def get(self, request):
+		if get_admin_user(request) is None:
+			return Response({"message": "Требуется вход администратора"}, status=status.HTTP_401_UNAUTHORIZED)
+
+		from mobile_api.models import BookingReview
+
+		state_filter = (request.query_params.get("state") or "").strip().lower()
+		allowed_states = {"pending", "published", "hidden"}
+		if state_filter and state_filter != "all" and state_filter not in allowed_states:
+			return Response({"message": "Недопустимый фильтр статуса"}, status=status.HTTP_400_BAD_REQUEST)
+
+		all_reviews = BookingReview.objects.select_related(
+			"booking", "booking__partner_profile", "booking__partner_profile__user", "customer", "customer__user"
+		)
+		counts = {
+			"all": all_reviews.count(),
+			"pending": all_reviews.filter(state="pending").count(),
+			"published": all_reviews.filter(state="published").count(),
+			"hidden": all_reviews.filter(state="hidden").count(),
+		}
+		queryset = all_reviews.filter(state=state_filter) if state_filter in allowed_states else all_reviews
+		reviews = [serialize_admin_review(item) for item in queryset.order_by("-created_at", "-id")]
+		return Response({"counts": counts, "reviews": reviews})
+
+
+class AdminReviewModerationView(APIView):
+	def post(self, request, review_id: int):
+		if get_admin_user(request) is None:
+			return Response({"message": "Требуется вход администратора"}, status=status.HTTP_401_UNAUTHORIZED)
+
+		from mobile_api.models import BookingReview
+
+		next_state = str(request.data.get("state") or "").strip().lower()
+		if next_state not in {"pending", "published", "hidden"}:
+			return Response({"message": "Укажите допустимый статус: pending, published или hidden"}, status=status.HTTP_400_BAD_REQUEST)
+
+		review = BookingReview.objects.select_related(
+			"booking", "booking__partner_profile", "booking__partner_profile__user", "customer", "customer__user"
+		).filter(id=review_id).first()
+		if review is None:
+			return Response({"message": "Отзыв не найден"}, status=status.HTTP_404_NOT_FOUND)
+
+		review.state = next_state
+		review.save(update_fields=["state"])
+		return Response({"review": serialize_admin_review(review)})
+
+
 class AuthForgotPasswordView(APIView):
 	def post(self, request):
 		email = (request.data.get("email") or "").strip().lower()
