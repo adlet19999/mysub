@@ -1,4 +1,5 @@
 from django.urls import path
+from .checkout import SubscriptionConfirmView, SubscriptionQuoteView, SubscriptionReceiptView
 
 from .views import (
     MobileAuthRefreshView,
@@ -34,6 +35,9 @@ from .release_views import (
 
 
 urlpatterns = [
+    path("subscriptions/quote/", SubscriptionQuoteView.as_view(), name="mobile-subscription-quote"),
+    path("subscriptions/requests/<uuid:request_id>/", SubscriptionReceiptView.as_view(), name="mobile-subscription-receipt"),
+    path("subscriptions/requests/<uuid:request_id>/confirm/", SubscriptionConfirmView.as_view(), name="mobile-subscription-confirm"),
     path("subscriptions/plans/", MobileSubscriptionPlansView.as_view(), name="mobile-subscription-plans"),
     path("subscriptions/current/", MobileSubscriptionView.as_view(), name="mobile-subscription-current"),
     path("notifications/devices/<uuid:device_id>/", MobilePushDeviceView.as_view(), name="mobile-push-device"),

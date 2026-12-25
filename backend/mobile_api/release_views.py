@@ -14,7 +14,8 @@ from rest_framework.response import Response
 from common_api.models import SubscriptionPlan
 from partner_api.views import active_subscription_phones
 from .account_views import validate
-from .models import CustomerSubscription, MobileDeletionReceipt, MobilePushDevice
+from .checkout import subscription_blocks_purchase
+from .models import CustomerSubscription, MobileDeletionReceipt, MobilePushDevice, test_checkout_enabled
 from .push import push_configured
 from .views import MobileAPIView, MobileAuthenticatedView, error_response
 
@@ -101,12 +102,13 @@ class MobileSubscriptionPlansView(MobileAPIView):
     def get(self, request):
         return Response({"data": SubscriptionPlanSerializer(
             SubscriptionPlan.objects.filter(is_archived=False).order_by("monthly_price", "id"), many=True,
-        ).data, "currency": "KZT", "is_complete": True, "checkout_available": False,
+        ).data, "currency": "KZT", "is_complete": True, "checkout_available": test_checkout_enabled(),
             "price_is_checkout_quote": False})
 
 
 class SubscriptionStateSerializer(serializers.Serializer):
     id = serializers.IntegerField(allow_null=True)
+    plan_id = serializers.IntegerField(allow_null=True)
     plan_name = serializers.CharField(allow_null=True)
     status = serializers.ChoiceField(choices=["absent", "active", "paused", "expired"])
     is_active = serializers.BooleanField()
@@ -122,7 +124,8 @@ class MobileSubscriptionView(MobileAuthenticatedView):
     @extend_schema(tags=["5. Аккаунт"], responses={200: SubscriptionStateSerializer},
                    summary="Read the existing account subscription without activating benefits")
     def get(self, request):
-        item = CustomerSubscription.objects.filter(customer=self.customer).first()
+        item = CustomerSubscription.available().select_related("test_checkout").filter(customer=self.customer).first()
+        checkout = item.test_checkout if item else None
         active = self.customer.phone in active_subscription_phones([self.customer.phone])
         status = "absent"
         if item:
@@ -130,7 +133,9 @@ class MobileSubscriptionView(MobileAuthenticatedView):
         return Response({"id": item.id if item else None, "plan_name": item.plan_name if item else None,
                          "status": status, "is_active": active, "expires_on": item.expires_at if item else None,
                          "expiry_date_inclusive": True, "time_zone": timezone.get_current_timezone_name(),
-                         "source": "admin_assigned", "quote_required": True, "checkout_available": False})
+                         "plan_id": checkout.plan_id if checkout else None,
+                         "source": "test_checkout" if checkout else "admin_assigned", "quote_required": True,
+                         "checkout_available": test_checkout_enabled() and not subscription_blocks_purchase(item, timezone.localdate())})
 
 
 def deletion_receipt(raw):

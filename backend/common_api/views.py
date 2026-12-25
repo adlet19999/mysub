@@ -62,10 +62,15 @@ def get_admin_user(request):
 
 
 def serialize_admin_subscription(subscription):
+	from mobile_api.models import test_checkout_enabled
+
 	if subscription is None:
+		return None
+	if subscription.test_checkout_id and not test_checkout_enabled():
 		return None
 	return {
 		"id": subscription.id,
+		"is_test": subscription.test_checkout_id is not None,
 		"plan_name": subscription.plan_name,
 		"status": subscription.status,
 		"expires_at": subscription.expires_at.isoformat() if subscription.expires_at else None,
@@ -105,7 +110,7 @@ class PublicStatsView(APIView):
 		from partner_api.models import Booking, Service
 
 		partners = PartnerProfile.objects.filter(user_type="partner", user__is_active=True)
-		subscriptions = CustomerSubscription.objects.filter(
+		subscriptions = CustomerSubscription.available().filter(
 			customer__user__is_active=True, status=CustomerSubscription.Status.ACTIVE,
 		).filter(Q(expires_at__isnull=True) | Q(expires_at__gte=timezone.localdate()))
 		return Response({
@@ -280,7 +285,7 @@ class AdminDashboardView(APIView):
 				row["total_amount"] += previous["total_amount"]
 				row["last_visit"] = max(row["last_visit"], previous["last_visit"])
 			bookings_by_phone[phone] = row
-		active_subscriptions = CustomerSubscription.objects.filter(
+		active_subscriptions = CustomerSubscription.available().filter(
 			customer__user__is_active=True, status=CustomerSubscription.Status.ACTIVE,
 		).filter(Q(expires_at__isnull=True) | Q(expires_at__gte=timezone.localdate()))
 		active_customer_ids = set(active_subscriptions.values_list("customer_id", flat=True))
@@ -467,7 +472,7 @@ class AdminCustomerDetailView(APIView):
 		if customer is None:
 			return Response({"message": "Пользователь не найден"}, status=status.HTTP_404_NOT_FOUND)
 
-		subscription = CustomerSubscription.objects.filter(customer=customer).first()
+		subscription = CustomerSubscription.available().filter(customer=customer).first()
 		phone_digits = re.sub(r"\D", "", customer.phone)
 		phone_pattern = r"^\D*" + r"\D*".join(phone_digits) + r"\D*$"
 		visits = Booking.objects.filter(client_phone__regex=phone_pattern).select_related("partner_profile", "partner_profile__user").order_by("-starts_at")
@@ -515,7 +520,7 @@ class AdminCustomerSubscriptionView(APIView):
 		customer = CustomerProfile.objects.filter(id=customer_id).first()
 		if customer is None:
 			return Response({"message": "Пользователь не найден"}, status=status.HTTP_404_NOT_FOUND)
-		subscription = CustomerSubscription.objects.filter(customer=customer).first()
+		subscription = CustomerSubscription.available().filter(customer=customer).first()
 		if subscription is None:
 			return Response({"message": "У пользователя нет подписки"}, status=status.HTTP_409_CONFLICT)
 

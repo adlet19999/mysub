@@ -11,11 +11,12 @@ from django.test import TransactionTestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from common_api.models import PartnerProfile
+from common_api.models import PartnerProfile, SubscriptionPlan
 from partner_api.models import Booking
 from partner_api.test_lifecycle import LifecycleFixture
 from .models import BookingReview, CustomerProfile, MobileNotification, MobilePushDelivery, MobilePushDevice, MobileRefreshSession
 from .push import deliver_pending
+from .models import CustomerSubscription, SubscriptionCheckout
 from .views import issue_tokens
 
 
@@ -154,6 +155,22 @@ class AccountConcurrencyTests(TransactionTestCase):
         ))
         self.assertCountEqual([r.status_code for r in results], [200, 401])
         self.assertEqual(CustomerProfile.objects.filter(phone=phone).count(), 1)
+
+    @override_settings(MOBILE_TEST_CHECKOUT_ENABLED=True, MOBILE_OTP_MODE="test", MOBILE_OTP_ALLOW_TEST_MODE=True)
+    def test_simultaneous_subscription_purchases_grant_only_one_term(self):
+        root = "/api/v1/mobile/subscriptions/"
+        plan = SubscriptionPlan.objects.create(name="Test plan", monthly_price=5000, duration_months=3)
+        requests = [str(uuid.uuid4()), str(uuid.uuid4())]
+        for client, request_id in zip(self.devices, requests):
+            quote = client.post(root + "quote/", {"plan_id": plan.id, "request_id": request_id}, format="json")
+            self.assertEqual(quote.status_code, 201)
+        results = self.race(lambda client, i: client.post(
+            f"{root}requests/{requests[i]}/confirm/", {"test_method": "test_approved", "expected_total": "15000.00"},
+            format="json",
+        ))
+        self.assertCountEqual([r.status_code for r in results], [200, 409])
+        self.assertEqual(SubscriptionCheckout.objects.filter(status="succeeded").count(), 1)
+        self.assertEqual(CustomerSubscription.objects.get().test_checkout.status, "succeeded")
 
     def test_children_at_limit_are_not_silently_replaced(self):
         url = "/api/v1/mobile/users/me/"

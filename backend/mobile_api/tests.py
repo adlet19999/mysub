@@ -2,6 +2,7 @@ from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from datetime import datetime, time, timedelta
+import uuid
 
 from django.contrib.auth.models import User
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -10,7 +11,7 @@ from django.utils import timezone
 from PIL import Image
 from rest_framework.test import APIClient
 
-from common_api.models import PartnerProfile
+from common_api.models import PartnerProfile, SubscriptionPlan
 from mobile_api.models import City, CustomerProfile, CustomerSubscription
 from partner_api.models import Booking, Category, Service, ServiceKind, Specialist, SpecialistService
 
@@ -443,6 +444,27 @@ class MobileBookingTests(TestCase):
         self.assertEqual(cancellation.status_code, 404)
         other_booking.refresh_from_db()
         self.assertEqual(other_booking.status, "booked")
+
+    @override_settings(MOBILE_TEST_CHECKOUT_ENABLED=True)
+    def test_test_checkout_activates_booking_discount_only_after_approval(self):
+        self.service.discount_percent = 20
+        self.service.save()
+        self.specialist.working_schedule[0]["discount_windows"] = [{"start_time": "10:00", "end_time": "11:00"}]
+        self.specialist.save()
+        plan = SubscriptionPlan.objects.create(name="Три месяца", monthly_price=5000, duration_months=3)
+        root = "/api/v1/mobile/subscriptions/"
+        key = str(uuid.uuid4())
+        quote = self.client.post(root + "quote/", {"plan_id": plan.pk, "request_id": key}, format="json", **self.headers)
+        self.assertEqual(quote.status_code, 201)
+        before = self.client.post("/api/v1/mobile/bookings/quote/", self.booking_payload(), format="json", **self.headers)
+        self.assertEqual(before.data["final_price"], "5000.00")
+        confirmed = self.client.post(root + f"requests/{key}/confirm/",
+                                     {"test_method": "test_approved", "expected_total": quote.data["total_price"]},
+                                     format="json", **self.headers)
+        self.assertEqual(confirmed.data["status"], "succeeded")
+        after = self.create_booking()
+        self.assertEqual(after.status_code, 201)
+        self.assertEqual(after.data["final_price"], "4000.00")
 
     def test_discount_requires_subscription_valid_on_visit_date(self):
         self.service.discount_percent = 20

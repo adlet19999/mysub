@@ -1,6 +1,6 @@
 import hashlib
 import uuid
-from datetime import timedelta
+from datetime import date, timedelta
 from io import StringIO
 from unittest.mock import patch
 
@@ -13,10 +13,12 @@ from rest_framework.test import APIClient
 
 from common_api.models import PartnerProfile, SubscriptionPlan
 from partner_api.models import Booking
+from partner_api.views import active_subscription_phones
+from .checkout import subscription_expiry
 from .booking_contract import claim_unowned_bookings, owned_bookings
 from .models import (
     CustomerProfile, CustomerSubscription, MobileDeletionReceipt, MobileNotification,
-    MobileBookingRecord, MobilePushDelivery, MobilePushDevice, MobileRefreshSession, NotificationPreferences,
+    MobileBookingRecord, MobilePushDelivery, MobilePushDevice, MobileRefreshSession, NotificationPreferences, SubscriptionCheckout,
 )
 from .push import PushDeliveryError, PushTokenInvalid, deliver_pending
 from .views import issue_tokens
@@ -271,6 +273,8 @@ class SubscriptionReadbackTests(AccountFixture):
         validate_schema(response.data)
         paths = response.data["paths"]
         for path, method in (
+            ("subscriptions/quote/", "post"), ("subscriptions/requests/{request_id}/", "get"),
+            ("subscriptions/requests/{request_id}/confirm/", "post"),
             ("subscriptions/current/", "get"), ("users/me/deletion-request/", "post"),
             ("notifications/devices/{device_id}/", "put"), ("notifications/devices/{device_id}/", "delete"),
         ):
@@ -327,6 +331,136 @@ class SubscriptionReadbackTests(AccountFixture):
         self.assertIsNone(response.data["plan_name"])
         self.assertEqual(self.client.post("/api/v1/mobile/subscriptions/current/",
                                           {"status": "active"}, format="json", **headers).status_code, 405)
+
+
+@override_settings(MOBILE_TEST_CHECKOUT_ENABLED=True, MOBILE_OTP_MODE="test", MOBILE_OTP_ALLOW_TEST_MODE=True)
+class SubscriptionCheckoutTests(AccountFixture):
+    root = "/api/v1/mobile/subscriptions/"
+
+    def setUp(self):
+        super().setUp()
+        self.plan = SubscriptionPlan.objects.create(name="Тест", monthly_price=5000, duration_months=3)
+        self.request_id = uuid.uuid4()
+        self.url = f"{self.root}requests/{self.request_id}/"
+
+    def quote(self, **changes):
+        data = {"plan_id": self.plan.pk, "request_id": str(self.request_id), **changes}
+        return self.client.post(self.root + "quote/", data, format="json", **self.headers)
+
+    def confirm(self, method="test_approved", **changes):
+        data = {"test_method": method, "expected_total": "15000.00", **changes}
+        return self.client.post(self.url + "confirm/", data, format="json", **self.headers)
+
+    def current(self):
+        return self.client.get(self.root + "current/", **self.headers).data
+
+    def test_approved_checkout_replay_recovery_and_discount_eligibility(self):
+        self.assertTrue(self.client.get("/api/v1/mobile/config/").data["features"]["test_checkout"])
+        self.assertTrue(self.client.get(self.root + "plans/").data["checkout_available"])
+        self.assertTrue(self.current()["checkout_available"])
+        quote = self.quote()
+        self.assertEqual(quote.status_code, 201)
+        self.assertEqual(quote.data["total_price"], "15000.00")
+        self.assertEqual(quote.data["currency"], "KZT")
+        self.assertTrue(quote.data["is_test"])
+        self.assertEqual(self.quote().data, quote.data)
+        self.assertEqual(self.quote(plan_id=self.plan.pk + 1).status_code, 409)
+        self.assertFalse(CustomerSubscription.objects.exists())
+        paid = self.confirm()
+        self.assertEqual(paid.status_code, 200, paid.data)
+        self.assertEqual(paid.data["status"], "succeeded")
+        self.assertEqual(self.confirm().data, paid.data)
+        self.assertEqual(self.client.get(self.url, **self.headers).data, paid.data)
+        self.assertEqual(self.confirm("cancel").status_code, 409)
+        current = self.current()
+        self.assertTrue(current["is_active"])
+        self.assertFalse(current["checkout_available"])
+        self.assertEqual(current["source"], "test_checkout")
+        self.assertEqual(current["plan_id"], self.plan.id)
+        self.assertEqual(current["expires_on"].isoformat(), paid.data["expires_on"])
+        self.assertIn(self.customer.phone, active_subscription_phones([self.customer.phone]))
+        self.assertEqual(self.quote(request_id=str(uuid.uuid4())).data["error"]["code"], "SUBSCRIPTION_EXISTS")
+        self.assertEqual(SubscriptionCheckout.objects.count(), 1)
+        with self.settings(MOBILE_TEST_CHECKOUT_ENABLED=False):
+            self.assertFalse(self.current()["is_active"])
+            self.assertNotIn(self.customer.phone, active_subscription_phones([self.customer.phone]))
+            self.assertEqual(self.client.get(self.url, **self.headers).data, paid.data)
+        self.assertEqual(self.client.delete("/api/v1/mobile/users/me/", **self.headers).status_code, 204)
+        self.assertFalse(SubscriptionCheckout.objects.exists())
+
+    def test_decline_and_cancel_are_terminal_without_activation(self):
+        self.quote()
+        for _ in range(2):
+            declined = self.confirm("test_declined")
+            self.assertEqual(declined.status_code, 402)
+            self.assertEqual(declined.data["error"]["code"], "TEST_CARD_DECLINED")
+        self.assertEqual(self.client.get(self.url, **self.headers).data["status"], "declined")
+        self.assertEqual(self.confirm().status_code, 409)
+        second = str(uuid.uuid4())
+        self.assertEqual(self.quote(request_id=second).status_code, 201)
+        self.url = f"{self.root}requests/{second}/"
+        self.assertEqual(self.confirm("cancel").data["status"], "cancelled")
+        self.assertEqual(self.confirm().status_code, 409)
+        self.assertFalse(CustomerSubscription.objects.exists())
+
+    def test_requires_explicit_test_environment_on_quote_and_confirmation(self):
+        self.quote()
+        for settings in ({"MOBILE_TEST_CHECKOUT_ENABLED": False}, {"MOBILE_OTP_MODE": "provider"},
+                         {"MOBILE_OTP_ALLOW_TEST_MODE": False}):
+            with self.settings(**settings):
+                self.assertFalse(self.client.get("/api/v1/mobile/config/").data["features"]["checkout"])
+                self.assertFalse(self.current()["checkout_available"])
+                self.assertEqual(self.quote().status_code, 503)
+                self.assertEqual(self.confirm().status_code, 503)
+        self.assertFalse(CustomerSubscription.objects.exists())
+
+    def test_bad_amount_card_data_foreign_account_and_stale_plan(self):
+        self.assertEqual(self.quote(total_price=1).status_code, 400)
+        self.quote()
+        self.assertEqual(self.confirm(expected_total="1.00").status_code, 409)
+        self.assertEqual(self.confirm("unknown").status_code, 400)
+        rejected = self.confirm(card_number="do-not-echo", cvv="do-not-echo")
+        self.assertEqual(rejected.status_code, 400)
+        self.assertNotIn("do-not-echo", str(rejected.data))
+        _, headers = self.other_account()
+        self.assertEqual(self.client.get(self.url, **headers).status_code, 404)
+        foreign = self.client.post(self.url + "confirm/", {"test_method": "test_approved", "expected_total": "15000.00"},
+                                   format="json", **headers)
+        self.assertEqual(foreign.status_code, 404)
+        self.plan.monthly_price = 6000
+        self.plan.save()
+        self.assertEqual(self.confirm().data["error"]["code"], "PLAN_CHANGED")
+        self.plan.is_archived = True
+        self.plan.save()
+        self.assertEqual(self.quote(request_id=str(uuid.uuid4())).status_code, 404)
+        self.assertEqual(self.confirm().status_code, 409)
+        self.assertFalse(CustomerSubscription.objects.exists())
+
+    def test_expired_quote_never_activates(self):
+        self.quote()
+        SubscriptionCheckout.objects.update(valid_until=timezone.now())
+        self.assertEqual(self.confirm().data["error"]["code"], "QUOTE_EXPIRED")
+        self.assertEqual(self.client.get(self.url, **self.headers).data["status"], "expired")
+        self.assertFalse(CustomerSubscription.objects.exists())
+
+    def test_paused_subscription_blocks_even_after_quote_until_expired(self):
+        self.plan.monthly_price, self.plan.duration_months = 10000, 6
+        self.plan.save()
+        self.assertEqual(self.quote().data["total_price"], "60000.00")
+        item = CustomerSubscription.objects.create(customer=self.customer, status="paused", expires_at=timezone.localdate())
+        self.assertFalse(self.current()["checkout_available"])
+        self.assertEqual(self.quote(request_id=str(uuid.uuid4())).status_code, 409)
+        self.assertEqual(self.confirm(expected_total="60000.00").data["error"]["code"], "SUBSCRIPTION_EXISTS")
+        item.expires_at = timezone.localdate() - timedelta(days=1)
+        item.save()
+        self.assertEqual(self.confirm(expected_total="60000.00").status_code, 200)
+        self.assertEqual(self.current()["status"], "active")
+        self.assertEqual(CustomerSubscription.objects.count(), 1)
+
+    def test_inclusive_expiry_at_month_boundaries(self):
+        self.assertEqual(subscription_expiry(date(2026, 12, 25), 3), date(2027, 3, 24))
+        self.assertEqual(subscription_expiry(date(2028, 1, 31), 1), date(2028, 2, 29))
+        self.assertEqual(subscription_expiry(date(2027, 1, 31), 1), date(2027, 2, 28))
 
 
 class DeletionReconciliationTests(AccountFixture):

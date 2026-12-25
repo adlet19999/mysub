@@ -1,5 +1,99 @@
 # MySub: реализованные обновления Mobile API
 
+## BE-007 — тестовая покупка подписки MySub для Flutter
+
+Дополнение после APK 7. Только тестовое окружение: **денег не списывает**.
+Форма карты находится в мобильном приложении, расчёт и активация — на сервере.
+Не использовать для оплаты отдельных записей и абонементов партнёров.
+Все пути ниже относительно `/api/v1/mobile/`. Кроме config и списка планов
+нужен `Authorization: Bearer …` текущего пользователя.
+
+### Включение только на dev
+
+Нужна миграция `mobile_api.0008` (в Docker выполняется при запуске backend).
+На изолированном стенде с уже включённым тестовым OTP (`MOBILE_OTP_MODE=test`,
+`MOBILE_OTP_ALLOW_TEST_MODE=true`) задать `MOBILE_TEST_CHECKOUT_ENABLED=true`
+в окружении Docker Compose при запуске. По умолчанию выключено. Не включать
+на production. После отключения тестовые подписки не дают скидки и не
+считаются активными. Чтение собственных тестовых квитанций остаётся доступным.
+
+### Тестовая форма
+
+Показывать только при `features.checkout=true` и `features.test_checkout=true`
+из `GET config/`, а также `checkout_available=true` в планах и текущей подписке.
+Надпись: «Тестовая оплата. Деньги не списываются. Не вводите реальные карты».
+Для формы использовать точное сопоставление после удаления пробелов в номере.
+Это специальные тестовые комбинации, на них не применять проверку Луна.
+
+| Номер тестовой карты | ММ/ГГ | CVV | Передать как `test_method` |
+|---|---|---|---|
+| `1111 1111 1111 1111` | `01/30` | `555` | `test_approved` |
+| `2222 2222 2222 2222` | `01/30` | `555` | `test_declined` |
+
+Остальные комбинации — локальная ошибка «Используйте тестовые данные».
+Номер, срок и CVV **никогда не передавать** в запросы, логи, аналитику,
+хранилище или отчёты. Не включать автозаполнение реальной карты. Очищать
+поля при закрытии формы. На сервер уходит только код сценария и сумма.
+Код сценария не доказывает платёж и не подходит для настоящего эквайринга.
+
+### Последовательность запросов
+
+1. `GET subscriptions/plans/` → выбрать фактический `id` плана. Проверить
+   `GET subscriptions/current/`. Действующая и приостановленная подписка
+   блокируют новую покупку по дату окончания включительно. Бессрочная
+   блокирует без ограничения. Истёкшая не мешает новой покупке.
+2. Создать и сохранить UUID для этой попытки в рамках текущего аккаунта
+   и сервера. `POST subscriptions/quote/`:
+
+```json
+{"plan_id":1,"request_id":"34688f33-5356-4782-92a7-a73b1b7a9452"}
+```
+
+201 — заказ создан, 200 — существующий заказ с тем же UUID и планом.
+Пример полей ответа:
+
+```json
+{
+  "request_id":"34688f33-5356-4782-92a7-a73b1b7a9452",
+  "plan_id":1,"plan_name":"Пример","monthly_price":"5000.00",
+  "duration_months":3,"total_price":"15000.00","currency":"KZT",
+  "status":"quoted","is_test":true,"valid_until":"2026-12-25T18:15:00+05:00",
+  "expires_on":"2027-03-24","completed_at":null
+}
+```
+
+3. Только при `status=quoted` и `is_test=true` показать **total_price**
+   и срок, запросить подтверждение. Разовая сумма за все месяцы: 5 000 × 3 =
+   15 000 ₸, 10 000 × 6 = 60 000 ₸. Не вычислять сумму в приложении.
+   Расчёт действителен 15 минут, но не позднее полуночи Алматы. Подписка
+   действует со дня подтверждения, `expires_on` включительно: до дня перед
+   следующей календарной годовщиной срока, либо до конца месяца, если
+   соответствующего числа в нём нет. Автопродления нет.
+4. `POST subscriptions/requests/34688f33-5356-4782-92a7-a73b1b7a9452/confirm/`:
+
+```json
+{"test_method":"test_approved","expected_total":"15000.00"}
+```
+
+| Ответ | Действие приложения |
+|---|---|
+| 200 `status=succeeded` | Обновить `subscriptions/current/`: `source=test_checkout`, `is_active=true`, `plan_id`, `expires_on`. Перезапросить цены услуг. |
+| 402 `error.code=TEST_CARD_DECLINED` | Показать отказ, подписка не активирована. Следующая попытка — новый UUID и quote. |
+| 200 `status=cancelled` | Явная отмена: отправить `test_method=cancel` и тот же `expected_total`. Подписка не активирована. |
+| 409 `SUBSCRIPTION_EXISTS` | Перечитать подписку, не продлевать повторно. |
+| 409 `QUOTE_EXPIRED`, `PLAN_CHANGED`, `PRICE_CHANGED` | Обновить тарифы и запросить новый расчёт, заново подтвердить сумму. |
+| 409 `REQUEST_CONFLICT` | UUID уже связан с другим выбором. Сверить квитанцию. |
+| 404 `PLAN_NOT_FOUND` / `CHECKOUT_NOT_FOUND` | Тариф недоступен / заказ не найден в текущем аккаунте. |
+| 503 `CHECKOUT_DISABLED` | Скрыть тестовую форму и перечитать конфигурацию. |
+
+5. Если ответ потерян, выполнить `GET subscriptions/requests/{request_id}/`.
+   Статусы: `quoted`, `succeeded`, `declined`, `cancelled`, `expired`.
+   HTTP 200 сам по себе не доказывает успех. При неопределённом результате
+   не начинать вторую покупку: повтор того же подтверждения с теми же
+   параметрами не продлевает подписку дважды. Для успеха сверить и текущую
+   подписку: старая квитанция не является актуальным правом на скидки.
+   При смене аккаунта не переносить сохранённые UUID между пользователями.
+
 ## Ответ для Android 1.0.0 (7), 25 декабря 2026
 
 Это результаты локальной проверки Django API, не отчёт об обновлении dev или
@@ -249,7 +343,7 @@ BE-004/005/010: отсутствие цены при переносе → 409 `P
 | BE-010 | Раздельные taxonomy/service-category IDs, коды, реальные рейтинги и связи услуг/специалистов/ресурсов | Нет искусственных районов, distance sort, amenities, verification или production seed данных |
 | BE-012 | Backend/CMS для FAQ/legal/support с языком, версией, effective date и публикацией | Владелец должен предоставить 14 утверждённых FAQ и настоящие legal/support материалы |
 | BE-013 | OTP-смена номера текущего аккаунта/сессии с сохранением ID и истории | Требуется настоящий SMS-канал; прочие устройства отзываются, текущая сессия сохраняется |
-| BE-007 | Чтение существующих admin-managed планов и своей подписки; active/paused/expired/absent согласованы с pricing | Checkout/оплата не включены: нужны платёжный провайдер и утверждённые тарифы/правила entitlement |
+| BE-007 | Чтение планов и своей подписки; тестовая покупка и квитанции на dev (см. начало документа) | Для реальных платежей нужны платёжный провайдер и утверждённые условия |
 | BE-014 | Существующий DELETE сохранён; private receipt подтверждает результат после timeout; legacy ownership tombstones и cleanup аватара | Полная retention/deletion политика не утверждена; UI deletion не объявлен готовым |
 
 ## 2. Операции для подключения
@@ -277,7 +371,7 @@ BE-004/005/010: отсутствие цены при переносе → 409 `P
 | Уведомления | GET `notifications/`, POST `notifications/{notification_id}/read/`, `notifications/read-all/` |
 | Настройки уведомлений | GET/PATCH `notifications/preferences/` |
 | Push-устройство | PUT/DELETE `notifications/devices/{device_id}/` |
-| Подписки | GET `subscriptions/plans/`, `subscriptions/current/` |
+| Подписки | GET `subscriptions/plans/`, `subscriptions/current/`; тестовые POST `subscriptions/quote/`, `subscriptions/requests/{request_id}/confirm/`, GET `subscriptions/requests/{request_id}/` |
 | Подтверждение удаления | POST `users/me/deletion-request/`, `auth/deletion-status/` |
 | Статистика | GET `bookings/statistics/?month=YYYY-MM` |
 | Утверждённый контент | GET `content/?language=ru&kind=legal` |
@@ -285,7 +379,7 @@ BE-004/005/010: отсутствие цены при переносе → 409 `P
 ### Возможности и неподдерживаемые экраны
 
 GET `config/` сообщает currency/timezone, длину и режим OTP, ограничения
-профиля/аватара и feature flags. Сейчас `checkout`, `push`,
+профиля/аватара и feature flags. По умолчанию `checkout`, `test_checkout`, `push`,
 `resource_nightly_pricing`, `district_filter`, `distance_sort` и
 `account_deletion_ui_ready` — false. Не включать соответствующие полные
 продуктовые сценарии только из-за наличия нарисованного экрана.
@@ -593,17 +687,17 @@ backoff2/4/8/16 минут, затем failed. Invalid token отключает 
 deduplication, если gateway это поддерживает. Gateway acknowledgement не
 доказывает получение устройством. Неожиданные ошибки adapter не скрываются.
 
-### Подписка: только существующие данные, без фиктивной оплаты
+### Подписка: чтение тарифов и текущего статуса
 
 GET `subscriptions/plans/` публикует реальные неархивные admin-managed
 планы: id/name/monthly_price/duration_months/description, KZT, complete.
 Monthly price не превращается в выдуманную стоимость checkout:
-`price_is_checkout_quote=false`, `checkout_available=false`.
+`price_is_checkout_quote=false`. Для тестового checkout использовать расчёт из BE-007.
 
 GET `subscriptions/current/` требует Bearer и возвращает только свою
 подписку: id/plan_name/status/is_active/expires_on/time_zone.
 Status absent/active/paused/expired. Дата expires_on включительна,
-null означает отсутствие указанной даты окончания; source=admin_assigned.
+null означает отсутствие указанной даты окончания; source=admin_assigned или test_checkout.
 Для будущей брони subscription дополнительно должна покрывать дату визита;
 `quote_required=true`. Название подписки не используется как plan ID.
 Клиент не может активировать подписку через эти read-only методы.

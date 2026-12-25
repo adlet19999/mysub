@@ -836,7 +836,7 @@ def active_subscription_phones(phones, starts_at=None):
 	if starts_at is not None:
 		reference_date = max(reference_date, timezone.localtime(to_aware_datetime(starts_at)).date())
 	normalized_phones = {phone: normalize_ru_phone(phone) for phone in phones if phone}
-	subscribed = set(CustomerSubscription.objects.filter(
+	subscribed = set(CustomerSubscription.available().filter(
 		customer__phone__in=normalized_phones.values(),
 		customer__user__is_active=True,
 		status=CustomerSubscription.Status.ACTIVE,

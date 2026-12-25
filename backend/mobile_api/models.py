@@ -39,6 +39,41 @@ class CustomerProfile(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
 
+def test_checkout_enabled():
+    return (settings.MOBILE_TEST_CHECKOUT_ENABLED and settings.MOBILE_OTP_MODE == "test"
+            and settings.MOBILE_OTP_ALLOW_TEST_MODE)
+
+
+class SubscriptionCheckout(models.Model):
+    class State(models.TextChoices):
+        QUOTED = "quoted"
+        SUCCEEDED = "succeeded"
+        DECLINED = "declined"
+        CANCELLED = "cancelled"
+        EXPIRED = "expired"
+
+    customer = models.ForeignKey(CustomerProfile, on_delete=models.CASCADE)
+    request_id = models.UUIDField()
+    plan_id = models.PositiveBigIntegerField()
+    plan_name = models.CharField(max_length=120)
+    monthly_price = models.PositiveIntegerField()
+    duration_months = models.PositiveSmallIntegerField()
+    status = models.CharField(max_length=12, choices=State.choices, default=State.QUOTED)
+    created_at = models.DateTimeField(auto_now_add=True)
+    valid_until = models.DateTimeField()
+    expires_on = models.DateField()
+    completed_at = models.DateTimeField(null=True)
+
+    @property
+    def total_price(self):
+        return self.monthly_price * self.duration_months
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["customer", "request_id"], name="unique_subscription_checkout_request"),
+        ]
+
+
 class CustomerSubscription(models.Model):
     class Status(models.TextChoices):
         ACTIVE = "active", "Активна"
@@ -50,10 +85,17 @@ class CustomerSubscription(models.Model):
         related_name="subscription",
     )
     plan_name = models.CharField(max_length=120, default="Базовая")
+    test_checkout = models.OneToOneField(SubscriptionCheckout, null=True, blank=True, on_delete=models.RESTRICT)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.ACTIVE)
     expires_at = models.DateField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    @classmethod
+    def available(cls):
+        if test_checkout_enabled():
+            return cls.objects.all()
+        return cls.objects.filter(test_checkout__isnull=True)
 
 
 class CustomerChild(models.Model):

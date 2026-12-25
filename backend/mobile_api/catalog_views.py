@@ -12,7 +12,7 @@ from partner_api.intervals import slot_interval, slot_error
 from partner_api.restaurant import is_restaurant
 from partner_api.views import CLOSED_BOOKING_STATUSES, booking_schedule_error, has_booking_overlap
 from .catalog_contract import category_code, resource_data, resource_error, resource_kind
-from .models import BookingResource, MobileBookingRequest
+from .models import BookingResource, MobileBookingRequest, test_checkout_enabled
 from .otp import delivery_mode
 from .serializers import AvailabilityResponseSerializer, MobileBookingSerializer, ResourceSerializer
 from .views import (
@@ -225,7 +225,8 @@ class MobileConfigView(MobileAPIView):
                                         "expires_in": settings.MOBILE_OTP_TTL_SECONDS,
                                         "retry_after": settings.MOBILE_OTP_RESEND_SECONDS},
                          "features": {"reviews": True, "favorites": True, "notifications_feed": True,
-                                      "push": push_configured(), "checkout": False, "account_deletion_ui_ready": False,
+                                      "push": push_configured(), "checkout": test_checkout_enabled(),
+                                      "test_checkout": test_checkout_enabled(), "account_deletion_ui_ready": False,
                                       "subscription_readback": True, "deletion_reconciliation": True,
                                       "resource_fixed_duration": True, "resource_nightly_pricing": False,
                                       "district_filter": False, "distance_sort": False}})
